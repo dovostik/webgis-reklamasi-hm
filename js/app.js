@@ -376,6 +376,13 @@ function renderBlok(id) {
     if (p.status === 'ajukan_ba' && p.tipe === 'cek1') act += `<div class="card stack"><h2>Ajukan BA Keberhasilan Penilaian</h2><p class="small" style="margin:0">Hasil Cek 1 ${fmt(p.pct, 2)}% (≥ 90%) dan semua tag GL sudah disulam ExDAS. Lampiran: 4 foto inspeksi, peta jejak GPS, dan titik tag.</p><button class="btn block" id="gAjukan">Ajukan BA KP ke Suptend</button></div>`;
     if (p.status === 'inspeksi') { const s = S.sesi.find(x => x.periode_id === p.id && !x.selesai_at); act += `<div class="card stack"><h2>Sesi berjalan</h2><p class="small" style="margin:0">Oleh ${esc(nm(s?.oleh))} sejak ${tgl(s?.mulai_at)} ${jam(s?.mulai_at)}.</p><a class="btn block" href="#sesi/${s?.id}">Lanjutkan sesi</a></div>`; }
   }
+  // analisa penyelesaian penanaman + tombol batal (SPV / Suptend / admin) selama belum diinspeksi
+  if (p && p.tipe === 'cek1' && ['pp_diajukan', 'siap_inspeksi'].includes(p.status) && isRole('admin', 'spv', 'suptend', 'owner')) {
+    const an = analisaTanam(b, p, n), bisa = isRole('admin', 'spv', 'suptend') && !S.sesi.some(s => s.periode_id === p.id);
+    act += `<div class="card stack" ${an.flags.length ? 'style="border-left:4px solid var(--bad)"' : ''}><h2>Analisa penyelesaian penanaman</h2>${an.html}${bisa ? '<button class="btn ghost block" id="aBatal" style="color:var(--bad);border-color:var(--bad)">Batalkan penyelesaian</button><p class="note" style="margin:0">Pekerjaan kembali ke vendor (pelaksanaan). Angka tertanam di BA PP dihapus' + (p.pp?.ba_id ? ', BA PP yang sudah terbit ditandai DIBATALKAN' : '') + '. Vendor bisa minta bibit lagi lalu menyelesaikan ulang.</p>' : ''}</div>`;
+  }
+  if (p && p.tipe === 'cek1' && p.status === 'pelaksanaan' && p.pp?.batal?.length) { const h = p.pp.batal[p.pp.batal.length - 1];
+    act += `<div class="alert warn">Penyelesaian penanaman sebelumnya <b>dibatalkan</b> oleh ${esc(nm(h.oleh))} ${tgl(h.at)}. Alasan: ${esc(h.alasan)}. Lanjutkan penanaman sesuai rencana, lalu ajukan BA Penyelesaian Pekerjaan lagi.</div>`; }
   if (p && p.status === 'pp_diajukan') {
     act += `<div class="card stack"><h2>BA Penyelesaian Pekerjaan diajukan</h2><p class="small" style="margin:0">Dikirim ${tgl(p.pp?.diajukan_at)} ${jam(p.pp?.diajukan_at)}. Menunggu persetujuan Suptend. Setelah disetujui, GL owner menginspeksi penanaman 2 minggu kemudian.</p>${ppFotos(p)}${isRole('suptend') ? '<button class="btn block" id="aPP">Setujui BA Penyelesaian Pekerjaan</button>' : ''}</div>`;
   }
@@ -439,6 +446,7 @@ function renderBlok(id) {
   on('#vAjukan', async () => { await upd('periode', { id: p.id }, { status: 'menunggu_persetujuan', hasil: diajukan() }); toast('BA KPR diajukan ke Suptend.'); route(); });
   on('#gAjukan', async () => { await upd('periode', { id: p.id }, { status: 'menunggu_persetujuan', hasil: diajukan() }); toast('BA KP diajukan ke Suptend.'); route(); });
   on('#aPP', async () => { await approvePP(p); route(); });
+  on('#aBatal', async () => batalSelesai(b, p));
   $$('img[data-ppfoto]').forEach(async im => { try { im.src = await fileUrl('foto', im.dataset.ppfoto); } catch (e) {} });
   on('#gStart', async () => { const sid = uid(); await ins('sesi', { id: sid, periode_id: p.id, blok_id: id, tipe: p.status === 'verifikasi' ? 'verifikasi' : 'inspeksi', oleh: S.me.id }); await upd('periode', { id: p.id }, { status: 'inspeksi' }); location.hash = '#sesi/' + sid; });
   on('#aOk', async () => { await approvePeriode(p); route(); });
@@ -450,6 +458,46 @@ export const tagColor = t => t.status === 'closed' ? '#2F8A57' : t.status === 'd
 export const tagItem = t => { const ev = L.events(t.id); const last = ev[ev.length - 1]; return `<a class="item" href="#" data-tag="${esc(t.id)}"><span class="tagid">${esc(t.id.slice(-6))}</span><div class="grow"><b>${t.status === 'mati' ? 'Mati' : t.status === 'disulam' ? 'Disulam' : 'Hidup, closed'} · ${t.sumber === 'gl' ? 'tag GL' : 'tag vendor'}</b><span>${esc(G.JALUR(t.jalur))} · ${esc(G.KONDLBL[t.kondisi] || '')}${t.low_acc ? ' · akurasi rendah' : ''} · ${last ? esc(S.jenisMap[last.jenis]?.nama || '') + ' ' + tgl(last.at) : ''}</span></div></a>`; };
 function nextHRP() { let mx = 0; S.blok.forEach(b => { const m = /^HRP-(\d+)/.exec(b.nama || ''); if (m) mx = Math.max(mx, +m[1]); }); return 'HRP-' + (mx + 1); }
 
+// bandingkan rencana kebutuhan bibit dengan yang dikirim, dikembalikan, dan dilaporkan tertanam di BA PP
+function analisaTanam(b, p, n) {
+  const isF = k => S.jenisMap[k]?.tipe === 'pionir', ha = Number(b.ha) || 0, z = () => ({ f: 0, s: 0 });
+  const add = (o, k, v) => { o[isF(k) ? 'f' : 's'] += Number(v) || 0; };
+  const kir = z(), jalan = z(), kem = z(), tan = z();
+  S.kirim.filter(k => k.blok_id === b.id).forEach(k => add(k.status === 'diterima' ? kir : jalan, k.jenis, k.n));
+  (S.kembali || []).filter(k => k.blok_id === b.id).forEach(k => add(kem, k.jenis, k.n));
+  (S.tampung_log || []).filter(l => l.blok_id === b.id).forEach(l => add(l.tipe === 'tanam' ? tan : kem, l.jenis, l.n));
+  const sisa = Object.values(L.stokTampung(b.id)).reduce((a, v) => a + v, 0);
+  const plan = n.pio + n.sis, T = tan.f + tan.s, pc = plan ? T / plan * 100 : 0, kurang = Math.max(0, plan - T);
+  const hari = p.mulai_at && (p.pp?.diajukan_at || p.vendor_selesai_at) ? G.diffDays(G.tglWIB(p.pp?.diajukan_at || p.vendor_selesai_at), G.tglWIB(p.mulai_at)) : null;
+  const flags = [];
+  if (pc < 95) flags.push(`Tertanam baru <b>${fmt(pc, 1)}%</b> dari rencana: kurang ${fmt(kurang)} bibit (≈ ${fmt(kurang / G.STD.lubang, 2)} Ha dari ${fmt(ha, 2)} Ha).`);
+  if (tan.f < n.pio * 0.95) flags.push(`FG tertanam ${fmt(tan.f)} dari rencana ${fmt(n.pio)}.`);
+  if (tan.s < n.sis * 0.95) flags.push(`Sisipan tertanam ${fmt(tan.s)} dari rencana ${fmt(n.sis)}.`);
+  if (kir.f + kir.s < plan * 0.95) flags.push(`Bibit yang diterima di lapangan (${fmt(kir.f + kir.s)}) belum memenuhi rencana ${fmt(plan)}.`);
+  if (jalan.f + jalan.s) flags.push(`Masih ada ${fmt(jalan.f + jalan.s)} bibit dalam pengiriman, belum diterima.`);
+  if (sisa > 0) flags.push(`Masih ada ${fmt(sisa)} bibit di penampungan lapangan yang belum dilaporkan tertanam atau dikembalikan.`);
+  const td = (a, c) => `<td class="r">${fmt(a)}</td><td class="r">${fmt(c)}</td><td class="r"><b>${fmt(a + c)}</b></td>`;
+  const html = `<div class="tbl"><table><thead><tr><th></th><th class="r">FG</th><th class="r">Sisipan</th><th class="r">Total</th></tr></thead><tbody>
+    <tr><td>Rencana (${fmt(ha, 2)} Ha)</td>${td(n.pio, n.sis)}</tr><tr><td>Diterima di lapangan</td>${td(kir.f, kir.s)}</tr><tr><td>Kembali / afkir / mati</td>${td(kem.f, kem.s)}</tr><tr><td>Tertanam (BA PP)</td>${td(tan.f, tan.s)}</tr></tbody></table></div>
+    <dl class="kv"><dt>Capaian</dt><dd><b>${fmt(pc, 1)}%</b> dari rencana · ${fmt(ha ? T / ha : 0)} pohon/Ha (standar ${fmt(G.STD.lubang)})</dd>${hari != null ? `<dt>Lama pekerjaan</dt><dd>${fmt(hari)} hari (${tgl(p.mulai_at)} – ${tgl(p.pp?.diajukan_at || p.vendor_selesai_at)})</dd>` : ''}</dl>
+    ${flags.length ? `<div class="alert bad"><b>Perlu dicek:</b><ul style="margin:4px 0 0;padding-left:18px">${flags.map(f => `<li>${f}</li>`).join('')}</ul></div>` : '<p class="small" style="margin:0;color:var(--ok)">Tertanam sesuai rencana (≥ 95%).</p>'}`;
+  return { html, flags, pc };
+}
+async function batalSelesai(b, p) {
+  sheet(`<form class="stack" id="bsf"><h2>Batalkan penyelesaian ${esc(G.blokName(b))}</h2><p class="small" style="margin:0">Status kembali ke <b>pelaksanaan vendor</b>. Angka tertanam di BA PP dihapus${p.pp?.ba_id ? ' dan BA PP yang sudah terbit ditandai DIBATALKAN' : ''}. Vendor dan GL Owner mendapat notifikasi.</p>
+    <label class="f" for="bsA">Alasan <small>wajib, tampil ke vendor</small><textarea id="bsA" rows="3" placeholder="mis. bibit tertanam baru 62% dari rencana, area utara belum ditanam"></textarea></label>
+    <p class="err" id="bsE" hidden></p><div class="grid2"><button type="button" class="btn ghost" data-close>Kembali</button><button class="btn" type="submit" style="background:var(--bad)">Batalkan</button></div></form>`, (box, close) => {
+    box.querySelector('#bsf').addEventListener('submit', async e => {
+      e.preventDefault(); const er = box.querySelector('#bsE'), al = box.querySelector('#bsA').value.trim(); if (!al) { er.textContent = 'Isi alasan.'; er.hidden = false; return; }
+      const bt = box.querySelector('button[type=submit]'); bt.disabled = true;
+      try {
+        await SB.rpc('batal_penyelesaian', { p_periode: p.id, p_alasan: al }); await loadAll().catch(() => {});
+        await notify(S.profiles.filter(x => x.aktif !== false && (x.role === p.vendor || x.role === 'owner')).map(x => x.id), `Penyelesaian penanaman ${G.blokName(b)} dibatalkan`, `Alasan: ${al}. Lanjutkan penanaman lalu ajukan BA PP lagi.`, '#blok/' + b.id);
+        close(); toast('Penyelesaian dibatalkan. Penanaman kembali berjalan.', 3500); route();
+      } catch (x) { bt.disabled = false; er.textContent = x.net ? 'Pembatalan butuh sinyal.' : x.message; er.hidden = false; }
+    });
+  });
+}
 const ppFotos = p => (p.pp?.foto || []).length ? `<div class="grid2">${p.pp.foto.map((f, i) => `<figure style="margin:0"><img data-ppfoto="${esc(f)}" alt="${esc(G.PP_FOTO[i])}" style="width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:8px;background:var(--sunk)"><figcaption class="small">${esc(G.PP_FOTO[i])}</figcaption></figure>`).join('')}</div>` : '';
 // ExDAS: penanaman selesai → jumlah tertanam + 4 foto kegiatan → kirim BA PP ke Suptend
 async function laporTanam(b, p) {

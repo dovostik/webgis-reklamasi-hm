@@ -779,3 +779,27 @@ create policy ip_u on public.izin_paksa for update to authenticated using (publi
 grant select, insert, update on public.izin_paksa to authenticated;
 drop trigger if exists izin_paksa_t on public.izin_paksa;
 create trigger izin_paksa_t before insert on public.izin_paksa for each row execute function set_server_time('diminta_at');
+
+-- ===== Batalkan penyelesaian penanaman (vendor closing terlalu cepat): SPV / Suptend / admin =====
+-- Periode kembali ke pelaksanaan, angka tertanam di BA PP dihapus, BA PP (bila sudah terbit) ditandai DIBATALKAN. Riwayat disimpan di periode.pp.batal.
+alter table public.ba add column if not exists batal jsonb;
+create or replace function public.batal_penyelesaian(p_periode uuid, p_alasan text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare p public.periode; n int; h jsonb;
+begin
+  if not public.has_role('admin','spv','suptend') then raise exception 'Hanya SPV, Suptend, atau admin yang boleh membatalkan penyelesaian'; end if;
+  if coalesce(trim(p_alasan), '') = '' then raise exception 'Alasan pembatalan wajib diisi'; end if;
+  select * into p from public.periode where id = p_periode for update;
+  if not found then raise exception 'Pekerjaan tidak ditemukan'; end if;
+  if p.tipe <> 'cek1' or p.status not in ('pp_diajukan','siap_inspeksi') then raise exception 'Hanya penanaman yang sudah dinyatakan selesai dan belum diinspeksi yang bisa dibatalkan'; end if;
+  if exists (select 1 from public.sesi where periode_id = p.id) then raise exception 'Inspeksi sudah dimulai, penyelesaian tidak bisa dibatalkan'; end if;
+  select coalesce(sum(t.n), 0) into n from public.tampung_log t where t.blok_id = p.blok_id and t.tipe = 'tanam';
+  delete from public.tampung_log where blok_id = p.blok_id and tipe = 'tanam';
+  h := jsonb_build_object('at', now(), 'oleh', auth.uid(), 'alasan', p_alasan, 'status', p.status, 'diajukan_at', p.pp->>'diajukan_at', 'diajukan_oleh', p.pp->>'oleh', 'tertanam', n, 'ba_id', p.pp->>'ba_id');
+  update public.periode set status = 'pelaksanaan', vendor_selesai_at = null,
+    pp = jsonb_build_object('batal', coalesce(p.pp->'batal', '[]'::jsonb) || jsonb_build_array(h)) where id = p.id;
+  if p.pp ? 'ba_id' then update public.ba set batal = h where id = (p.pp->>'ba_id')::uuid; end if;
+  return h;
+end $$;
+revoke all on function public.batal_penyelesaian(uuid, text) from public, anon;
+grant execute on function public.batal_penyelesaian(uuid, text) to authenticated;
