@@ -440,11 +440,14 @@ function sendFromStock(blok_id, minta_id, jk, n) {
   const muda = S.lot.filter(l => l.jenis === jk && l.jumlah > 0 && L.stage(l).tahap === 'BST' && !L.stage(l).ready);
   const bs = belumSiapN(jk);
   if (!avail && !bs) { toast(`Stok ${jn(jk)} di BST dan Pembesaran kosong.`); return Promise.resolve(false); }
-  let left = Math.min(n, avail); const sug = lots.map(l => { const k = Math.min(l.jumlah, left); left -= k; return k; });
+  // satu baris per bedengan: lot-lot dalam bedengan yang sama digabung, pengambilan dari lot paling lama dulu
+  const grp = []; lots.forEach(l => { let g = grp.find(x => x.bed === l.bedengan); if (!g) grp.push(g = { bed: l.bedengan, lots: [], n: 0 }); g.lots.push(l); g.n += l.jumlah; });
+  grp.forEach(g => { g.lots.sort((a, b) => a.tgl_masuk.localeCompare(b.tgl_masuk)); const d = g.lots.map(l => G.diffDays(G.today(), l.tgl_masuk)); g.hari = Math.min(...d) === Math.max(...d) ? fmt(d[0]) : `${fmt(Math.min(...d))}–${fmt(Math.max(...d))}`; g.beli = g.lots.some(l => l.sumber === 'beli'); });
+  let left = Math.min(n, avail); const sug = grp.map(g => { const k = Math.min(g.n, left); left -= k; return k; });
   return new Promise(res => {
     let done = false;
-    const close = sheet(`<form class="stack" id="sf"><h2>Kirim ${esc(jn(jk))} → ${esc(G.blokName(S.blokMap[blok_id]))}</h2><p class="small" style="margin:0">Pilih bedengan BST asal dan jumlah dari tiap bedengan. Saran awal: bedengan yang paling lama mengendap.</p>
-      <div class="list">${lots.map((l, i) => `<div class="item"><div class="grow"><b>${esc(l.bedengan)}</b><span>${fmt(l.jumlah)} siap · ${fmt(G.diffDays(G.today(), l.tgl_masuk))} hari di BST${l.sumber === 'beli' ? ' · bibit beli' : ''}</span></div><input type="number" min="0" max="${l.jumlah}" inputmode="numeric" data-li="${i}" value="${sug[i] || 0}" style="width:96px" aria-label="Jumlah dari ${esc(l.bedengan)}"></div>`).join('')}${muda.map(l => { const st = L.stage(l); return `<div class="item" style="opacity:.55"><div class="grow"><b>${esc(l.bedengan)}</b><span>${fmt(l.jumlah)} belum siap · ${st.aklim ? 'aklimatisasi' : fmt(G.diffDays(G.today(), l.tgl_masuk)) + ' hari di BST'} · siap ${tgl(G.addDays(G.today(), Math.max(0, st.left || 0)))}</span></div></div>`; }).join('')}</div>
+    const close = sheet(`<form class="stack" id="sf" novalidate><h2>Kirim ${esc(jn(jk))} → ${esc(G.blokName(S.blokMap[blok_id]))}</h2><p class="small" style="margin:0">Pilih bedengan BST asal dan jumlah dari tiap bedengan. Saran awal: bedengan yang paling lama mengendap.</p>
+      <div class="list">${grp.map((g, i) => `<div class="item"><div class="grow"><b>${esc(g.bed)}</b><span>${fmt(g.n)} siap · ${g.hari} hari di BST${g.lots.length > 1 ? ` · ${g.lots.length} lot` : ''}${g.beli ? ' · bibit beli' : ''}</span></div><input type="number" min="0" max="${g.n}" inputmode="numeric" data-li="${i}" value="${sug[i] || 0}" style="width:96px" aria-label="Jumlah dari ${esc(g.bed)}"></div>`).join('')}${muda.map(l => { const st = L.stage(l); return `<div class="item" style="opacity:.55"><div class="grow"><b>${esc(l.bedengan)}</b><span>${fmt(l.jumlah)} belum siap · ${st.aklim ? 'aklimatisasi' : fmt(G.diffDays(G.today(), l.tgl_masuk)) + ' hari di BST'} · siap ${tgl(G.addDays(G.today(), Math.max(0, st.left || 0)))}</span></div></div>`; }).join('')}</div>
       ${lots.length ? '' : `<p class="small" style="margin:0">Belum ada ${esc(jn(jk))} yang siap kirim.</p>`}
       <div class="row between"><span class="small">Diminta ${fmt(n)}</span><b id="sfT"></b></div><p class="err" id="sfE" hidden></p>
       ${bs ? `<button type="button" class="btn ghost block" id="sfPk">Kirim bibit belum siap (${fmt(bs)}) · perlu izin SPV/Suptend</button>` : ''}
@@ -454,17 +457,21 @@ function sendFromStock(blok_id, minta_id, jk, n) {
       box.querySelector('#sfPk')?.addEventListener('click', () => { cl(); ajukanKirim({ blok_id, minta_id, jk, n: Math.max(1, n - tot()) }, () => { done = true; res(true); }); });
       box.querySelector('#sf').addEventListener('submit', async e => {
         e.preventDefault(); const er = box.querySelector('#sfE');
-        const bad = ins_.find(x => !(Number(x.value) >= 0) || Number(x.value) > lots[+x.dataset.li].jumlah);
-        if (bad) { er.textContent = `${lots[+bad.dataset.li].bedengan} hanya ${fmt(lots[+bad.dataset.li].jumlah)} siap kirim.`; er.hidden = false; return; }
+        const bad = ins_.find(x => !(Number(x.value) >= 0) || Number(x.value) > grp[+x.dataset.li].n);
+        if (bad) { er.textContent = `${grp[+bad.dataset.li].bed} hanya ${fmt(grp[+bad.dataset.li].n)} siap kirim.`; er.hidden = false; return; }
         if (!tot()) { er.textContent = 'Isi jumlah dari minimal satu bedengan.'; er.hidden = false; return; }
         const sb = box.querySelector('button[type=submit]'); sb.disabled = true;
         for (const x of ins_) {
-          const k = Number(x.value) || 0; if (!k) continue; const l = lots[+x.dataset.li];
-          await upd('lot', { id: l.id }, { jumlah: l.jumlah - k });
-          await ins('lot_log', { lot_id: l.id, tipe: 'kirim', n: k, ket: 'ke ' + G.blokName(S.blokMap[blok_id]), oleh: S.me.id, nama_pencatat: S.me.nama });
-          await ins('kirim', { id: uid(), blok_id, minta_id, jenis: jk, n: k, lot_id: l.id, bedengan: l.bedengan, dikirim_oleh: S.me.id });
+          let rest = Math.round(Number(x.value) || 0); if (!rest) continue;
+          for (const l of grp[+x.dataset.li].lots) {
+            const k = Math.min(rest, l.jumlah); if (!k) continue; rest -= k;
+            await upd('lot', { id: l.id }, { jumlah: l.jumlah - k });
+            await ins('lot_log', { lot_id: l.id, tipe: 'kirim', n: k, ket: 'ke ' + G.blokName(S.blokMap[blok_id]), oleh: S.me.id, nama_pencatat: S.me.nama });
+            await ins('kirim', { id: uid(), blok_id, minta_id, jenis: jk, n: k, lot_id: l.id, bedengan: l.bedengan, dikirim_oleh: S.me.id });
+            if (!rest) break;
+          }
         }
-        done = true; toast(`${fmt(tot())} ${jn(jk)} dikirim dari ${ins_.filter(x => Number(x.value) > 0).map(x => lots[+x.dataset.li].bedengan).join(', ')}.`); cl(); res(true);
+        done = true; toast(`${fmt(tot())} ${jn(jk)} dikirim dari ${ins_.filter(x => Number(x.value) > 0).map(x => grp[+x.dataset.li].bed).join(', ')}.`); cl(); res(true);
       });
     });
     const iv = setInterval(() => { if (!document.getElementById('sf')) { clearInterval(iv); if (!done) res(false); } }, 400);
