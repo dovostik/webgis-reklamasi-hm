@@ -190,6 +190,9 @@ export function makeLogic(S) {
     const left = dT - inBed; return { tahap: 'BST', left, due: false, ready: left <= 0, next: null };
   }
   function readyStock() { const m = {}; S.lot.forEach(l => { if (l.jumlah > 0 && stage(l).ready) m[l.jenis] = (m[l.jenis] || 0) + l.jumlah; }); return m; }
+  // stok BST per jenis: siap kirim, belum cukup umur di BST (dengan tanggal siap terdekat), aklimatisasi bibit beli
+  function bstInfo() { const m = {}; S.lot.forEach(l => { if (!(l.jumlah > 0)) return; const st = stage(l); if (st.tahap !== 'BST') return; const x = m[l.jenis] = m[l.jenis] || { siap: 0, muda: 0, aklim: 0, next: null };
+    if (st.ready) x.siap += l.jumlah; else { st.aklim ? x.aklim += l.jumlah : x.muda += l.jumlah; const d = addDays(today(), Math.max(0, st.left || 0)); if (!x.next || d < x.next) x.next = d; } }); return m; }
   function readyLots(jk) { return S.lot.filter(l => l.jenis === jk && l.jumlah > 0 && stage(l).ready).sort((a, b) => (pinjamOf(a.bedengan) ? 0 : 1) - (pinjamOf(b.bedengan) ? 0 : 1) || a.tgl_masuk.localeCompare(b.tgl_masuk)); } // bedengan pinjaman dikosongkan lebih dulu
   function targetCluster(l, mode) { if (mode === 'real') return realBST(J()[l.jenis]?.tipe === 'pionir' ? 'BF' : 'BL'); const st = stage(l); if (st.next === 'Pembesaran') return S.bedengan.filter(b => tahapOf(b.kode) === 'Pembesaran'); if (st.next === 'BF' || st.next === 'BL') return realBST(st.next); return []; }
   function suggestTargets(l, mode) {
@@ -259,5 +262,5 @@ export function makeLogic(S) {
     if (p.status !== 'pelaksanaan') return { pct: 100, used: used + hari, need, hari: 0, selesai: true };
     return { pct: need ? Math.min(100, used / need * 100) : 0, used, need, hari };
   }
-  return { MAT, unitK, matDemand, tanamHarian, progresRawat, periodes, aktif, selesai, tags, events, deadAt, allowed, stokTampung, dalamKirim, realisasi, lastSulam, lockInfo, retensiInfo, rotasiInfo, blokStatus, openGL, openVendor, sulamDemand, tanamDemand, bed, lotsIn, fill, pinjamOf, tahapOf, realBST, pinjamBST, stage, readyStock, readyLots, suggestTargets, sensus };
+  return { MAT, unitK, matDemand, tanamHarian, progresRawat, periodes, aktif, selesai, tags, events, deadAt, allowed, stokTampung, dalamKirim, realisasi, lastSulam, lockInfo, retensiInfo, rotasiInfo, blokStatus, openGL, openVendor, sulamDemand, tanamDemand, bed, lotsIn, fill, pinjamOf, tahapOf, realBST, pinjamBST, stage, readyStock, readyLots, bstInfo, suggestTargets, sensus };
 }

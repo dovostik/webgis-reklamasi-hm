@@ -20,23 +20,22 @@ let nurseryView = null;
 const KG = [['pionir', 'FG', 'var(--ok)'], ['lokal', 'Lokal', 'var(--warn)'], ['mpts', 'MPTS', 'var(--pend)']], TH = [['Penyapihan', 'Sapih'], ['Pembesaran', 'Besar'], ['BST', 'BST']];
 function kelompokCard() {
   const kg = j => { const k = String(S.jenisMap[j]?.kelompok || '').toLowerCase(); return KG.some(x => x[0] === k) ? k : (S.jenisMap[j]?.tipe === 'pionir' ? 'pionir' : 'lokal'); };
-  const M = {}, J = {}; let tot = 0;
+  const M = {}, J = {}; let tot = 0; const RD = {}; S.lot.forEach(l => { if (l.jumlah > 0 && L.stage(l).ready) { const k = kg(l.jenis); RD[k] = (RD[k] || 0) + Number(l.jumlah); } });
   S.lot.filter(l => l.jumlah > 0).forEach(l => { const t = L.tahapOf(l.bedengan), k = kg(l.jenis), n = Number(l.jumlah); if (!TH.some(x => x[0] === t)) return;
     M[k] = M[k] || {}; M[k][t] = (M[k][t] || 0) + n; J[k] = J[k] || {}; J[k][l.jenis] = J[k][l.jenis] || {}; J[k][l.jenis][t] = (J[k][l.jenis][t] || 0) + n; tot += n; });
   if (!tot) return '';
   const sumK = k => TH.reduce((a, [t]) => a + (M[k]?.[t] || 0), 0), sumT = t => KG.reduce((a, [k]) => a + (M[k]?.[t] || 0), 0), c = v => v ? fmt(v) : '–';
   // sisa BASTL: luas belum tertanam = luas − (bibit diterima − dikembalikan) / populasi per Ha
   const bs = S.blok.filter(b => b.layer === 'bastl'); let sisaHa = 0;
-  bs.forEach(b => { const net = S.kirim.filter(k => k.blok_id === b.id && k.status === 'diterima').reduce((a, k) => a + Number(k.n), 0) - (S.kembali || []).filter(k => k.blok_id === b.id).reduce((a, k) => a + Number(k.n), 0);
-    sisaHa += Math.max(0, Number(b.ha) - Math.max(0, net) / G.STD.lubang); });
-  const fgB = M.pionir?.BST || 0, siB = (M.lokal?.BST || 0) + (M.mpts?.BST || 0), fgAll = sumK('pionir');
+  bs.forEach(b => { const h = L.tanamHarian(b); sisaHa += Math.max(0, Number(b.ha) - (h ? h.area : 0)); });
+  const fgB = RD.pionir || 0, siB = (RD.lokal || 0) + (RD.mpts || 0), fgAll = sumK('pionir'), bstAll = sumT('BST'), rdAll = fgB + siB;
   const needFG = Math.round(sisaHa * G.STD.pio), needSI = Math.round(sisaHa * G.STD.sis);
   const gauge = (lbl, have, need, per, extra, bg) => { const ha = have / per, ok = have >= need; return `<div class="sec"><div class="row between small"><b>${lbl}</b><span class="pill ${ok ? 's-ok' : 's-warn'}">${fmt(ha, 1)} Ha · ${ok ? 'lebih ' + fmt(have - need) : 'kurang ' + fmt(need - have)}</span></div>
     <div class="bar" style="margin:6px 0 4px"><span style="width:${need ? Math.min(100, have / need * 100) : 100}%;background:${bg}"></span></div><p class="small muted" style="margin:0">${fmt(have)} dari ${fmt(need)} dibutuhkan${extra || ''}</p></div>`; };
   const ratio = fgB + siB ? Math.round(fgB / (fgB + siB) * 100) : 0, std = Math.round(G.STD.pio / (G.STD.pio + G.STD.sis) * 100);
   return `<div class="card stack pngbox"><div class="row between" style="align-items:flex-start"><div><h2 style="margin:0">Stok bibit per kelompok</h2><span class="small muted">Semua tahap · ${fmt(tot)} bibit · ${tgl(new Date().toISOString())}</span></div><button type="button" class="pngbtn" data-png="stok-bibit-kelompok">PNG</button></div>
     <div class="tiles t3">${KG.map(([k, l, col]) => `<div class="tile" style="border-top:4px solid ${col}"><span>${l}</span><b>${fmt(sumK(k))}</b><span>${fmt(sumK(k) / tot * 100)}% stok</span></div>`).join('')}</div>
-    <div class="sec"><h3>Per tahap</h3>${TH.map(([t, s]) => { const n = sumT(t); return `<div class="row between small"><b>${t === 'BST' ? 'BST (siap tanam)' : t}</b><span class="muted">${fmt(n)}</span></div>
+    <div class="sec"><h3>Per tahap</h3>${TH.map(([t, s]) => { const n = sumT(t); return `<div class="row between small"><b>${t}</b><span class="muted">${fmt(n)}${t === 'BST' && n ? ` · siap kirim ${fmt(rdAll)}${n > rdAll ? ` · belum siap ${fmt(n - rdAll)}` : ''}` : ''}</span></div>
       <div class="stk">${n ? KG.filter(([k]) => M[k]?.[t]).map(([k, l, col]) => { const w = M[k][t] / n * 100; return `<i style="width:${w}%;background:${col}" title="${l} ${fmt(M[k][t])}">${w > 18 ? `${l} ${fmt(M[k][t])}` : ''}</i>`; }).join('') : ''}</div>`; }).join('')}
       <div class="small muted">${KG.map(([, l, col]) => `<i class="dot" style="background:${col}"></i>${l}`).join(' &nbsp;')}</div></div>
     <div class="sec"><div class="row between"><h3 style="margin:0">Rincian</h3><span class="small muted">ketuk kelompok untuk rincian jenis</span></div>
@@ -45,9 +44,9 @@ function kelompokCard() {
         ${Object.entries(J[k]).sort((a, b) => TH.reduce((s, [t]) => s + (b[1][t] || 0), 0) - TH.reduce((s, [t]) => s + (a[1][t] || 0), 0)).map(([j, v]) => `<tr class="kj" data-kgj="${k}" hidden><td>${esc(jn(j))}</td>${TH.map(([t]) => `<td class="r">${c(v[t])}</td>`).join('')}<td class="r">${fmt(TH.reduce((s, [t]) => s + (v[t] || 0), 0))}</td></tr>`).join('')}`).join('')}
       <tr class="kt"><td>Jumlah</td>${TH.map(([t]) => `<td class="r">${fmt(sumT(t))}</td>`).join('')}<td class="r">${fmt(tot)}</td></tr></tbody></table></div></div>
     ${bs.length ? `<div class="sec"><h3>Cukup untuk berapa Ha?</h3><p class="small muted" style="margin:0 0 4px">Sisa BASTL ±${fmt(sisaHa, 1)} Ha · standar FG ${G.STD.pio}/Ha, sisipan (lokal + MPTS) ${G.STD.sis}/Ha</p>
-      ${gauge('FG siap tanam (BST)', fgB, needFG, G.STD.pio, fgAll > fgB ? ` · + ${fmt(fgAll - fgB)} di sapih/besar → cukup ±${fmt(fgAll / G.STD.pio)} Ha bila semua naik ke BST` : '', 'var(--ok)')}
-      ${gauge('Sisipan siap tanam (BST)', siB, needSI, G.STD.sis, '', `linear-gradient(90deg,var(--warn) ${siB ? (M.lokal?.BST || 0) / siB * 100 : 0}%,var(--pend) 0)`)}
-      ${fgB + siB ? `<div class="alert ${Math.abs(ratio - std) > 8 ? 'warn' : ''}" style="margin-top:8px">Komposisi BST sekarang <b>${ratio} : ${100 - ratio}</b> (FG : sisipan), standar tanam <b>${std} : ${100 - std}</b>.${ratio < std - 8 ? ' Penyapihan sebaiknya fokus FG.' : ratio > std + 8 ? ' Penyapihan sebaiknya fokus lokal/MPTS.' : ''}</div>` : ''}</div>` : ''}
+      ${gauge('FG siap kirim', fgB, needFG, G.STD.pio, fgAll > fgB ? ` · + ${fmt(fgAll - fgB)} di sapih/besar/BST belum 2 minggu → cukup ±${fmt(fgAll / G.STD.pio)} Ha bila semua naik ke BST` : '', 'var(--ok)')}
+      ${gauge('Sisipan siap kirim', siB, needSI, G.STD.sis, '', `linear-gradient(90deg,var(--warn) ${siB ? (RD.lokal || 0) / siB * 100 : 0}%,var(--pend) 0)`)}
+      ${fgB + siB ? `<div class="alert ${Math.abs(ratio - std) > 8 ? 'warn' : ''}" style="margin-top:8px">Komposisi BST siap kirim <b>${ratio} : ${100 - ratio}</b> (FG : sisipan), standar tanam <b>${std} : ${100 - std}</b>.${ratio < std - 8 ? ' Penyapihan sebaiknya fokus FG.' : ratio > std + 8 ? ' Penyapihan sebaiknya fokus lokal/MPTS.' : ''}</div>` : ''}</div>` : ''}
   </div>`;
 }
 export function renderNursery(shell) {
@@ -434,12 +433,13 @@ function bindMat(rerender) {
 function sendFromStock(blok_id, minta_id, jk, n) {
   if (activeOpname()) { toast('Stock opname sedang berjalan. Kirim bibit dikunci sampai opname selesai.', 4000); return Promise.resolve(false); }
   const lots = L.readyLots(jk); const avail = lots.reduce((a, l) => a + l.jumlah, 0);
+  const muda = S.lot.filter(l => l.jenis === jk && l.jumlah > 0 && L.stage(l).tahap === 'BST' && !L.stage(l).ready);
   if (!avail) { toast(`Stok siap ${jn(jk)} kosong.`); return Promise.resolve(false); }
   let left = Math.min(n, avail); const sug = lots.map(l => { const k = Math.min(l.jumlah, left); left -= k; return k; });
   return new Promise(res => {
     let done = false;
     const close = sheet(`<form class="stack" id="sf"><h2>Kirim ${esc(jn(jk))} → ${esc(G.blokName(S.blokMap[blok_id]))}</h2><p class="small" style="margin:0">Pilih bedengan BST asal dan jumlah dari tiap bedengan. Saran awal: bedengan yang paling lama mengendap.</p>
-      <div class="list">${lots.map((l, i) => `<div class="item"><div class="grow"><b>${esc(l.bedengan)}</b><span>${fmt(l.jumlah)} siap · ${fmt(G.diffDays(G.today(), l.tgl_masuk))} hari di BST${l.sumber === 'beli' ? ' · bibit beli' : ''}</span></div><input type="number" min="0" max="${l.jumlah}" inputmode="numeric" data-li="${i}" value="${sug[i] || 0}" style="width:96px" aria-label="Jumlah dari ${esc(l.bedengan)}"></div>`).join('')}</div>
+      <div class="list">${lots.map((l, i) => `<div class="item"><div class="grow"><b>${esc(l.bedengan)}</b><span>${fmt(l.jumlah)} siap · ${fmt(G.diffDays(G.today(), l.tgl_masuk))} hari di BST${l.sumber === 'beli' ? ' · bibit beli' : ''}</span></div><input type="number" min="0" max="${l.jumlah}" inputmode="numeric" data-li="${i}" value="${sug[i] || 0}" style="width:96px" aria-label="Jumlah dari ${esc(l.bedengan)}"></div>`).join('')}${muda.map(l => { const st = L.stage(l); return `<div class="item" style="opacity:.55"><div class="grow"><b>${esc(l.bedengan)}</b><span>${fmt(l.jumlah)} belum siap · ${st.aklim ? 'aklimatisasi' : fmt(G.diffDays(G.today(), l.tgl_masuk)) + ' hari di BST'} · siap ${tgl(G.addDays(G.today(), Math.max(0, st.left || 0)))}</span></div></div>`; }).join('')}</div>
       <div class="row between"><span class="small">Diminta ${fmt(n)}</span><b id="sfT"></b></div><p class="err" id="sfE" hidden></p>
       <div class="grid2"><button type="button" class="btn ghost" data-close>Batal</button><button class="btn" type="submit">Kirim</button></div></form>`, (box, cl) => {
       const ins_ = [...box.querySelectorAll('[data-li]')], tot = () => ins_.reduce((a, x) => a + (Number(x.value) || 0), 0);
@@ -464,14 +464,17 @@ function sendFromStock(blok_id, minta_id, jk, n) {
 }
 export function renderKirim(shell) {
   const nurs = isRole('admin', 'nursery');
-  const ready = L.readyStock();
+  const ready = L.readyStock(), BI = L.bstInfo();
   const opts = tipe => Object.entries(ready).filter(([k]) => tipe == null || (tipe === 'pio') === (S.jenisMap[k]?.tipe === 'pionir')).sort((a, b) => b[1] - a[1]);
-  const sel = (id, tipe) => { const o = opts(tipe); return o.length ? `<select id="${id}" aria-label="Jenis">${o.map(([k, v]) => `<option value="${k}">${esc(jn(k))} (${fmt(v)})</option>`).join('')}</select>` : '<span class="err">Stok siap kirim kosong</span>'; };
+  const sel = (id, tipe) => { const o = opts(tipe); return o.length ? `<select id="${id}" aria-label="Jenis">${o.map(([k, v]) => `<option value="${k}">${esc(jn(k))} (${fmt(v)} siap)</option>`).join('')}</select>` : '<span class="err">Stok siap kirim kosong</span>'; };
+  const belum = Object.entries(BI).filter(([, x]) => x.muda + x.aklim > 0).sort((a, b) => (b[1].muda + b[1].aklim) - (a[1].muda + a[1].aklim));
+  const stokCard = `<div class="card stack"><h2>Stok BST per jenis</h2><div class="tbl"><table><thead><tr><th>Jenis</th><th class="r">BST</th><th class="r">Siap</th><th class="r">Belum</th><th>Tgl siap</th></tr></thead><tbody>${Object.entries(BI).sort((a, b) => (b[1].siap + b[1].muda + b[1].aklim) - (a[1].siap + a[1].muda + a[1].aklim)).map(([k, x]) => `<tr><td>${esc(jn(k))}</td><td class="r">${fmt(x.siap + x.muda + x.aklim)}</td><td class="r"><b>${fmt(x.siap)}</b></td><td class="r">${x.muda + x.aklim ? fmt(x.muda + x.aklim) + (x.aklim ? ` <small class="muted">(${fmt(x.aklim)} aklim.)</small>` : '') : '–'}</td><td>${x.next ? tgl(x.next) : '–'}</td></tr>`).join('') || '<tr><td colspan="5" class="muted">BST kosong.</td></tr>'}</tbody></table></div><p class="note" style="margin:0">Yang bisa dikirim hanya bibit yang sudah ≥ 2 minggu di BST (bibit beli: setelah aklimatisasi dan dihitung hidupnya). Bibit di penyapihan dan pembesaran belum bisa dikirim.</p></div>`;
   const tanam = L.tanamDemand().filter(m => seesBlok(S.blokMap[m.blok_id]));
   const sul = L.sulamDemand().filter(o => seesBlok(S.blokMap[o.blok_id]));
   const sent = S.kirim.filter(k => k.status === 'dikirim' && seesBlok(S.blokMap[k.blok_id]));
   const hourWIB = new Date(Date.now() + 7 * 3600e3).getUTCHours();
   shell('Kirim bibit & material', null, `<div class="stack">
+    ${nurs ? stokCard : ''}
     ${nurs ? `<div class="alert">${hourWIB >= 18 ? 'Ringkasan permintaan hari ini sudah terkirim pukul 18.00 WIB.' : 'Ringkasan permintaan sulam dikumpulkan sepanjang hari dan dikirim pukul 18.00 WIB.'}</div>` : ''}
     <div class="card stack"><h2>Permintaan penanaman BASTL (${tanam.length})</h2>
       ${tanam.map(m => { const b = S.blokMap[m.blok_id]; const row = (lbl, t, need, got) => `<div class="sec"><div class="row between"><b>${lbl}</b><span class="small">${fmt(got)} / ${fmt(need)} ${got > need ? '· lebih ' + fmt(got - need) : got < need ? '· kurang ' + fmt(need - got) : ''}</span></div>${nurs ? `<div class="row" style="flex-wrap:nowrap">${sel(`mj-${m.id}-${t}`, t)}<input type="number" min="1" inputmode="numeric" id="mn-${m.id}-${t}" value="${Math.max(0, need - got) || ''}" style="width:96px" aria-label="Jumlah"><button class="btn sm" data-mk="${m.id}" data-t="${t}">Kirim</button></div>` : ''}</div>`;
