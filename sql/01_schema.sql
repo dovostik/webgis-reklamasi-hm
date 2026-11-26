@@ -754,3 +754,28 @@ alter policy w on public.alat using (public.has_role('admin','nursery','crew'));
 
 -- ===== Sisa material dikembalikan dari lapangan (vendor/GL) lalu ditimbang nursery =====
 alter table public.kirim_mat add column if not exists kembali numeric, add column if not exists kembali_oleh uuid references public.profiles(id), add column if not exists kembali_at timestamptz, add column if not exists kembali_ket text;
+
+-- ===== Umur tahap baru: Pembesaran 4 minggu, BST 1 minggu (tanggal masuk lot tidak diubah, umur tidak mundur) =====
+update public.jenis set durasi_besar = 28, durasi_bst = 7;
+alter table public.jenis alter column durasi_besar set default 28, alter column durasi_bst set default 7;
+-- ===== Izin paksa: pindah Pembesaran → BST sebelum waktunya / kirim bibit belum siap; disetujui SPV atau Suptend =====
+create table if not exists public.izin_paksa (
+  id uuid primary key default gen_random_uuid(),
+  tipe text not null check (tipe in ('pindah','kirim')),
+  lot_id uuid references public.lot(id), jenis text references public.jenis(kode), n int not null check (n > 0),
+  bedengan_asal text, bedengan_tujuan text, blok_id text references public.blok(id), minta_id uuid references public.minta(id),
+  alasan text not null, nama_pencatat text,
+  status text not null default 'menunggu' check (status in ('menunggu','disetujui','ditolak','dipakai','batal')),
+  diminta_oleh uuid default auth.uid() references public.profiles(id), diminta_at timestamptz default now(),
+  diputus_oleh uuid references public.profiles(id), diputus_at timestamptz, catatan text, dipakai_at timestamptz
+);
+alter table public.izin_paksa enable row level security;
+drop policy if exists ip_r on public.izin_paksa;
+drop policy if exists ip_i on public.izin_paksa;
+drop policy if exists ip_u on public.izin_paksa;
+create policy ip_r on public.izin_paksa for select to authenticated using (public.my_role() <> 'none');
+create policy ip_i on public.izin_paksa for insert to authenticated with check (public.has_role('admin','nursery','crew'));
+create policy ip_u on public.izin_paksa for update to authenticated using (public.has_role('admin','nursery','crew','spv','suptend'));
+grant select, insert, update on public.izin_paksa to authenticated;
+drop trigger if exists izin_paksa_t on public.izin_paksa;
+create trigger izin_paksa_t before insert on public.izin_paksa for each row execute function set_server_time('diminta_at');

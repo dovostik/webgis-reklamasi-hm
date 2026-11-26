@@ -181,7 +181,7 @@ export function makeLogic(S) {
   const pinjamBST = () => S.bedengan.filter(b => b.status === 'aktif' && pinjamOf(b.kode)?.tahap === 'BST');
   function stage(l) {
     const b = bed(l.bedengan); const T = tahapOf(l.bedengan); const j = J()[l.jenis] || {}; const inBed = diffDays(today(), l.tgl_masuk);
-    const dS = j.durasi_sapih || 56, dB = j.durasi_besar || 14, dT = j.durasi_bst || 14;
+    const dS = j.durasi_sapih || 56, dB = j.durasi_besar || 28, dT = j.durasi_bst || 7;
     if (!b) return { tahap: '?', left: 0 };
     if (l.aklim_sampai) { const left = diffDays(l.aklim_sampai, today()); return { tahap: 'BST', left, due: false, ready: false, aklim: true, next: null }; }
     if (l.sumber === 'beli' && T !== 'Penyapihan' && T !== 'Pembesaran') return { tahap: 'BST', left: 0, due: false, ready: true, next: null };
