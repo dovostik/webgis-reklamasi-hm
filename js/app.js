@@ -40,7 +40,7 @@ const MENU = {
   suptend: ['beranda', 'tugas', 'peta', 'ba', 'lainnya'],
   owner: ['tugas', 'peta', 'scan', 'kirim', 'lainnya'],
   nursery: ['nursery', 'kirim', 'tampung', 'gudang', 'lainnya'],
-  crew: ['nursery', 'scan', 'gudang', 'lainnya'],
+  crew: ['nursery', 'scan', 'gudang', 'beranda', 'lainnya'],
   exdas: ['tugas', 'peta', 'scan', 'kirim', 'lainnya'],
   bumdes: ['tugas', 'peta', 'scan', 'kirim', 'lainnya'],
   viewer: ['beranda', 'peta', 'nursery', 'ba', 'lainnya'],
@@ -50,10 +50,10 @@ const MORE = {
   spv: ['kirim', 'tampung', 'gudang', 'ba', 'laporan', 'cetakpeta', 'cetak', 'akun'],
   admrek: ['tugas', 'kirim', 'tampung', 'gudang', 'laporan', 'cetakpeta', 'cetak', 'akun'],
   suptend: ['nursery', 'kirim', 'tampung', 'gudang', 'laporan', 'cetakpeta', 'akun'],
-  owner: ['tampung', 'ba', 'gudang', 'laporan', 'cetakpeta', 'akun'],
-  nursery: ['ba', 'master', 'scan', 'akun'],
+  owner: ['beranda', 'tampung', 'ba', 'gudang', 'laporan', 'cetakpeta', 'akun'],
+  nursery: ['beranda', 'ba', 'master', 'scan', 'akun'],
   crew: ['kirim', 'tampung', 'akun'],
-  exdas: ['tampung', 'ba', 'akun'], bumdes: ['tampung', 'ba', 'akun'],
+  exdas: ['beranda', 'tampung', 'ba', 'akun'], bumdes: ['beranda', 'tampung', 'ba', 'akun'],
   viewer: ['kirim', 'tampung', 'gudang', 'laporan', 'cetakpeta', 'akun'],
 };
 export const role = () => S.me?.role || 'none';
@@ -216,27 +216,29 @@ function renderNotif() {
   const now = new Date().toISOString(); list.filter(n => !n.dibaca_at).forEach(n => upd('notif', { id: n.id }, { dibaca_at: now }).catch(() => {}));
 }
 function renderBeranda() {
-  const per = S.blok.filter(b => b.layer === 'perawatan'), bs = S.blok.filter(b => b.layer === 'bastl'), bh = S.blok.filter(b => b.layer === 'berhasil');
+  // vendor (Exdas / Bumdes) hanya melihat pekerjaannya sendiri; akun lain melihat semua
+  const own = role() === 'exdas' || role() === 'bumdes' ? role() : null, mineP = p => !own || p.vendor === own;
+  const per = S.blok.filter(b => b.layer === 'perawatan' && seesBlok(b)), bs = S.blok.filter(b => b.layer === 'bastl' && seesBlok(b)), bh = S.blok.filter(b => b.layer === 'berhasil');
   const sum = a => a.reduce((s, b) => s + Number(b.ha), 0);
-  const late = per.filter(b => { const r = L.rotasiInfo(b); return r && !r.perk && r.dleft < 0; });
-  const done = S.periode.filter(p => p.status === 'selesai' && p.pct != null);
+  const late = own === 'exdas' ? [] : per.filter(b => { const r = L.rotasiInfo(b); return r && !r.perk && r.dleft < 0; });
+  const done = S.periode.filter(p => p.status === 'selesai' && p.pct != null && mineP(p) && seesBlok(S.blokMap[p.blok_id]));
   const avg = done.length ? done.reduce((s, p) => s + Number(p.pct), 0) / done.length : null;
   const ready = L.readyStock(); const tr = Object.values(ready).reduce((a, b) => a + b, 0);
-  const wait = S.periode.filter(p => p.status === 'menunggu_persetujuan');
+  const wait = S.periode.filter(p => p.status === 'menunggu_persetujuan' && mineP(p) && seesBlok(S.blokMap[p.blok_id]));
   const el = shell('Beranda', null, `<div class="stack">
     <div class="tiles">
-      <div class="tile"><span>Luas dalam perawatan</span><b>${fmt(sum(per), 2)} Ha</b><span>${per.length} blok</span></div>
-      <div class="tile"><span>BASTL 2026</span><b>${fmt(sum(bs), 2)} Ha</b><span>${bs.length} petak</span></div>
+      ${own !== 'exdas' ? `<div class="tile"><span>Luas dalam perawatan</span><b>${fmt(sum(per), 2)} Ha</b><span>${per.length} blok</span></div>` : ''}
+      ${own !== 'bumdes' ? `<div class="tile"><span>BASTL 2026</span><b>${fmt(sum(bs), 2)} Ha</b><span>${bs.length} petak</span></div>` : ''}
       <div class="tile"><span>Rata-rata keberhasilan</span><b>${avg == null ? '–' : fmt(avg, 1) + '%'}</b><span>${done.length} BA keberhasilan</span></div>
-      <div class="tile"><span>Bibit siap kirim</span><b>${fmt(tr)}</b><span>≥ 1 minggu di BST</span></div>
+      ${own ? '' : `<div class="tile"><span>Bibit siap kirim</span><b>${fmt(tr)}</b><span>≥ 1 minggu di BST</span></div>`}
     </div>
-    ${dashHtml(seesBlok, { tanam: !isRole('bumdes') || isRole('admin'), rawat: !isRole('exdas') || isRole('admin'), laporan: menuMore().includes('laporan') })}
+    ${dashHtml(seesBlok, { tanam: own !== 'bumdes', rawat: own !== 'exdas', own, laporan: menuMore().includes('laporan') })}
     <div class="card stack"><h2>Perlu perhatian</h2>
       ${wait.map(p => `<a class="item" href="#blok/${esc(p.blok_id)}"><div class="grow"><b>${esc(G.blokName(S.blokMap[p.blok_id]))}</b><span>${G.TIPE_LBL[p.tipe]} · hasil ${fmt(p.pct, 2)}%</span></div><span class="pill s-warn">Menunggu persetujuan</span></a>`).join('')}
       ${late.map(b => `<a class="item" href="#blok/${esc(b.id)}"><div class="grow"><b>${esc(b.nama)}</b><span>Rotasi jatuh tempo ${tgl(L.rotasiInfo(b).next)}</span></div><span class="pill s-bad">Lewat jadwal</span></a>`).join('')}
       ${!wait.length && !late.length ? '<p class="muted small" style="margin:0">Tidak ada yang mendesak.</p>' : ''}
     </div>
-    <p class="note">Reklamasi berhasil penilaian: ${bh.length} blok, ${fmt(sum(bh), 2)} Ha (tampilan peta saja).</p></div>`);
+    ${own ? `<p class="note">Menampilkan pekerjaan ${own === 'exdas' ? 'Exdas (penanaman)' : 'Bumdes (perawatan)'} saja.</p>` : `<p class="note">Reklamasi berhasil penilaian: ${bh.length} blok, ${fmt(sum(bh), 2)} Ha (tampilan peta saja).</p>`}</div>`);
   void el; bindDash(renderBeranda);
 }
 

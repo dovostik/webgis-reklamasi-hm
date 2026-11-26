@@ -36,7 +36,7 @@ function rencanaOf(r, PB) {
   const dim = new Date(Date.UTC(Number(r.b.slice(0, 4)), m, 0)).getUTCDate();
   return r.kind === 'bulan' ? rc(m) : rc(m) * (diffD(r.a, r.b) + 1) / dim;
 }
-function data(r, sees) {
+function data(r, sees, own) {
   const inR = d => d && d >= r.a && d <= r.b, bl = id => S.blokMap[id], ok = id => sees(bl(id));
   const ev = []; // {d, tipe, v}
   // penanaman (blok BASTL): hasil akhir tiap blok (luas ≤ luas blok; bibit setelah afkir/mati, atau angka BA PP)
@@ -45,10 +45,10 @@ function data(r, sees) {
     Object.entries(h.days).forEach(([d, x]) => { ev.push({ d, t: 'bibit', v: x.bibit, blok: b.id }); ev.push({ d, t: 'haT', v: x.ha, blok: b.id }); }); });
   // selesai penanaman & rotasi
   // realisasi perawatan bulanan (aktual dari laporan Compre) menggantikan catatan aplikasi untuk bulan yang sudah diisi
-  const yr = r.b.slice(0, 4), PB = (S.perawatan_bulanan || []).filter(x => String(x.tahun) === yr), manM = new Set(PB.filter(x => x.realisasi != null).map(x => Number(x.bulan)));
+  const yr = r.b.slice(0, 4), PB = own ? [] : (S.perawatan_bulanan || []).filter(x => String(x.tahun) === yr), manM = new Set(PB.filter(x => x.realisasi != null).map(x => Number(x.bulan)));
   const isMan = d => d && d.slice(0, 4) === yr && manM.has(Number(d.slice(5, 7)));
   PB.filter(x => Number(x.realisasi) > 0).forEach(x => ev.push({ d: `${yr}-${String(x.bulan).padStart(2, '0')}-15`, t: 'rotHa', v: Number(x.realisasi), man: true }));
-  S.periode.filter(p => p.vendor_selesai_at && ok(p.blok_id) && !(p.tipe === 'rotasi' && isMan(day(p.vendor_selesai_at)))).forEach(p => ev.push({ d: day(p.vendor_selesai_at), t: p.tipe === 'cek1' ? 'tanamHa' : p.tipe === 'rotasi' ? 'rotHa' : 'retHa', v: Number(bl(p.blok_id).ha), p }));
+  S.periode.filter(p => p.vendor_selesai_at && ok(p.blok_id) && (!own || p.vendor === own) && !(p.tipe === 'rotasi' && isMan(day(p.vendor_selesai_at)))).forEach(p => ev.push({ d: day(p.vendor_selesai_at), t: p.tipe === 'cek1' ? 'tanamHa' : p.tipe === 'rotasi' ? 'rotHa' : 'retHa', v: Number(bl(p.blok_id).ha), p }));
   S.blok.filter(b => b.layer === 'perawatan' && b.tgl_rotasi_terakhir && sees(b) && !isMan(day(b.tgl_rotasi_terakhir))).forEach(b => { const d = day(b.tgl_rotasi_terakhir);
     if (!S.periode.some(p => p.blok_id === b.id && p.tipe === 'rotasi' && p.vendor_selesai_at && Math.abs(diffD(day(p.vendor_selesai_at), d)) <= 31)) ev.push({ d, t: 'rotHa', v: Number(b.ha) }); });
   // material terpakai = diterima − sisa kembali
@@ -91,7 +91,7 @@ export const pngBtn = (name, lbl = 'PNG') => `<button type="button" class="pngbt
 export function dashFor(m, sees) { const r = range(m); return { r, d: data(r, sees) }; }
 export const kv = rows => `<dl class="kv">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
 export function dashHtml(sees, opts = {}) {
-  const r = range(mode, { w: selW, m: selM }), d = data(r, sees), tanam = opts.tanam !== false, rawat = opts.rawat !== false;
+  const r = range(mode, { w: selW, m: selM }), d = data(r, sees, opts.own), tanam = opts.tanam !== false, rawat = opts.rawat !== false;
   const pct = d.bastlHa ? Math.min(100, d.allSetara / d.bastlHa * 100) : 0;
   return `<div class="card stack pngbox" id="dash"><div class="row between" style="align-items:flex-start"><div><h2 style="margin:0">Progres pekerjaan</h2><span class="small muted">${esc(r.sub)}</span></div><div class="row" style="gap:6px">${pngBtn('progres-' + mode)}${opts.laporan ? '<a class="pngbtn" href="#laporan">Laporan PDF</a>' : ''}</div></div>
     <div class="seg" role="tablist">${[['minggu', 'Minggu'], ['bulan', 'Bulan'], ['ytd', 'YTD']].map(([k, l]) => `<button type="button" data-dm="${k}" class="${mode === k ? 'on' : ''}" aria-pressed="${mode === k}">${l}</button>`).join('')}</div>
