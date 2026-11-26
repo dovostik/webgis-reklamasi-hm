@@ -1,5 +1,6 @@
 // Shell aplikasi: login, menu per peran, router, beranda, peta, detail blok, admin.
 import { approveCard, bindPaksa } from './paksa.js';
+import { blokCard as ksBlokCard, bindKS } from './kirimselesai.js';
 import { SB } from './sb.js';
 import { S, L, loadAll, derive, ins, upd, flush, pending, netState, isOnline, notify, viewing, setViewAs, $, $$, toast, sheet, confirmSheet, uid, nm, newMap, locateControl, fileUrl, uploadOrQueue, pickPhoto, pickPhotoGeo, GPS } from './core.js';
 import { inBlok } from './exif.js';
@@ -346,7 +347,7 @@ function renderBlok(id) {
     if (p && p.status === 'pelaksanaan') {
       if (p.tipe === 'cek1') {
         const tot = Object.values(stok).reduce((a, x) => a + x, 0);
-        act += `<div class="card stack"><h2>Penanaman ExDAS</h2>${(pr => pr ? progBar(pr) : '')(progresTanam(b))}<p class="small" style="margin:0">Bibit diterima di lapangan (blok ini): <b>${fmt(tot)}</b>${dk.length ? ` · ${fmt(dk.reduce((a, k) => a + k.n, 0))} dalam pengiriman` : ''}.</p><button class="btn block" id="vLapor" ${tot > 0 && !dk.length ? '' : 'disabled'}>Penanaman selesai · buat BA Penyelesaian Pekerjaan</button><p class="note" style="margin:0">Isi jumlah tertanam, unggah 4 foto (pengajiran, pupuk kandang di lubang tanam, penanaman, penaburan LCC), lalu kirim BA PP ke Suptend. Peta blok terlampir otomatis.</p>${dk.length ? '<p class="note">Terima dulu semua kiriman bibit.</p>' : tot ? '' : '<p class="note">Menunggu bibit dari nursery.</p>'}</div>`;
+        act += `<div class="card stack"><h2>Penanaman ExDAS</h2>${(pr => pr ? progBar(pr) : '')(progresTanam(b))}<p class="small" style="margin:0">Bibit diterima di lapangan (blok ini): <b>${fmt(tot)}</b>${dk.length ? ` · ${fmt(dk.reduce((a, k) => a + k.n, 0))} dalam pengiriman` : ''}.</p><button class="btn block" id="vLapor" ${tot > 0 && !dk.length && p.kirim_selesai ? '' : 'disabled'}>Penanaman selesai · buat BA Penyelesaian Pekerjaan</button><p class="note" style="margin:0">Isi jumlah tertanam, unggah 4 foto (pengajiran, pupuk kandang di lubang tanam, penanaman, penaburan LCC), lalu kirim BA PP ke Suptend. Peta blok terlampir otomatis.</p>${dk.length ? '<p class="note">Terima dulu semua kiriman bibit.</p>' : !tot ? '<p class="note">Menunggu bibit dari nursery.</p>' : !p.kirim_selesai ? '<p class="note"><b>Menunggu GL Nursery</b> menyatakan semua bibit dan bahan sudah terkirim ke blok ini.</p>' : ''}</div>`;
       } else if (L.retensiInfo(p)?.left > 0) {
         const ret = L.retensiInfo(p);
         act += `<div class="card stack"><h2>Retensi ExDAS</h2><div class="alert">Retensi dimulai <b>${tgl(ret.until)}</b> (${ret.left} hari lagi), 3 bulan setelah BA Keberhasilan Penilaian. Setelah itu ExDAS merawat, memasang tag pada tanaman mati, menyulam, lalu menyatakan retensi selesai.</div></div>`;
@@ -376,6 +377,7 @@ function renderBlok(id) {
     if (p.status === 'ajukan_ba' && p.tipe === 'cek1') act += `<div class="card stack"><h2>Ajukan BA Keberhasilan Penilaian</h2><p class="small" style="margin:0">Hasil Cek 1 ${fmt(p.pct, 2)}% (≥ 90%) dan semua tag GL sudah disulam ExDAS. Lampiran: 4 foto inspeksi, peta jejak GPS, dan titik tag.</p><button class="btn block" id="gAjukan">Ajukan BA KP ke Suptend</button></div>`;
     if (p.status === 'inspeksi') { const s = S.sesi.find(x => x.periode_id === p.id && !x.selesai_at); act += `<div class="card stack"><h2>Sesi berjalan</h2><p class="small" style="margin:0">Oleh ${esc(nm(s?.oleh))} sejak ${tgl(s?.mulai_at)} ${jam(s?.mulai_at)}.</p><a class="btn block" href="#sesi/${s?.id}">Lanjutkan sesi</a></div>`; }
   }
+  act += ksBlokCard(p);
   // analisa penyelesaian penanaman + tombol batal (SPV / Suptend / admin) selama belum diinspeksi
   if (p && p.tipe === 'cek1' && ['pp_diajukan', 'siap_inspeksi'].includes(p.status) && isRole('admin', 'spv', 'suptend', 'owner')) {
     const an = analisaTanam(b, p, n), bisa = isRole('admin', 'spv', 'suptend') && !S.sesi.some(s => s.periode_id === p.id);
@@ -447,6 +449,7 @@ function renderBlok(id) {
   on('#gAjukan', async () => { await upd('periode', { id: p.id }, { status: 'menunggu_persetujuan', hasil: diajukan() }); toast('BA KP diajukan ke Suptend.'); route(); });
   on('#aPP', async () => { await approvePP(p); route(); });
   on('#aBatal', async () => batalSelesai(b, p));
+  bindKS(route);
   $$('img[data-ppfoto]').forEach(async im => { try { im.src = await fileUrl('foto', im.dataset.ppfoto); } catch (e) {} });
   on('#gStart', async () => { const sid = uid(); await ins('sesi', { id: sid, periode_id: p.id, blok_id: id, tipe: p.status === 'verifikasi' ? 'verifikasi' : 'inspeksi', oleh: S.me.id }); await upd('periode', { id: p.id }, { status: 'inspeksi' }); location.hash = '#sesi/' + sid; });
   on('#aOk', async () => { await approvePeriode(p); route(); });
@@ -501,6 +504,7 @@ async function batalSelesai(b, p) {
 const ppFotos = p => (p.pp?.foto || []).length ? `<div class="grid2">${p.pp.foto.map((f, i) => `<figure style="margin:0"><img data-ppfoto="${esc(f)}" alt="${esc(G.PP_FOTO[i])}" style="width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:8px;background:var(--sunk)"><figcaption class="small">${esc(G.PP_FOTO[i])}</figcaption></figure>`).join('')}</div>` : '';
 // ExDAS: penanaman selesai → jumlah tertanam + 4 foto kegiatan → kirim BA PP ke Suptend
 async function laporTanam(b, p) {
+  if (p.tipe === 'cek1' && !p.kirim_selesai) return toast('Menunggu GL Nursery menyatakan semua bibit dan bahan sudah terkirim.', 3500);
   const stok = L.stokTampung(b.id); const foto = [null, null, null, null], meta = [null, null, null, null];
   sheet(`<form class="stack" id="lt"><h2>BA Penyelesaian Pekerjaan</h2><p class="small" style="margin:0">Isi jumlah bibit yang benar-benar tertanam per jenis. Sisa yang tidak tertanam dikembalikan lewat tombol Kembalikan ke nursery.</p>
     ${Object.entries(stok).map(([k, v]) => `<label class="f" for="lt-${k}">${esc(S.jenisMap[k]?.nama)} <small>diterima di lapangan ${fmt(v)}</small><input type="number" min="0" max="${v}" id="lt-${k}" value="${v}" inputmode="numeric"></label>`).join('')}

@@ -7,6 +7,7 @@ import { beliCard, afkirCard, bindBeli, aklimDue } from './beli.js';
 import { denahSVG, CLC } from './denah.js';
 import { opnameCard, bindOpnameCard, activeOpname } from './opname.js';
 import { ajukanPindah, ajukanKirim, belumSiapN, nurseryCard, bindPaksa } from './paksa.js';
+import { kirimCard as ksKirimCard, bindKS } from './kirimselesai.js';
 const lsGet = (k, d) => { try { return localStorage.getItem(k) ?? d; } catch (e) { return d; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
 let denahQ = '';
@@ -491,6 +492,7 @@ export function renderKirim(shell) {
   const hourWIB = new Date(Date.now() + 7 * 3600e3).getUTCHours();
   shell('Kirim bibit & material', null, `<div class="stack">
     ${nurseryCard('kirim')}
+    ${ksKirimCard()}
     ${nurs ? stokCard : ''}
     ${nurs ? `<div class="alert">${hourWIB >= 18 ? 'Ringkasan permintaan hari ini sudah terkirim pukul 18.00 WIB.' : 'Ringkasan permintaan sulam dikumpulkan sepanjang hari dan dikirim pukul 18.00 WIB.'}</div>` : ''}
     <div class="card stack"><h2>Permintaan penanaman BASTL (${tanam.length})</h2>
@@ -507,7 +509,7 @@ export function renderKirim(shell) {
   bindMat(() => renderKirim(shell));
   $$('[data-sj]').forEach(b => b.addEventListener('click', () => suratJalanSheet(b.dataset.sj)));
   const sjs = $('#sjScan'); if (sjs) sjs.addEventListener('click', async () => { const t = await scanQR('Scan QR surat jalan dari HP nursery'); if (!t) return; if (!t.startsWith('HMK1')) return toast('Ini bukan QR surat jalan.'); await terimaSuratJalan(t); renderKirim(shell); });
-  bindPaksa(() => renderKirim(shell));
+  bindPaksa(() => renderKirim(shell)); bindKS(() => renderKirim(shell));
   $$('[data-mk]').forEach(b => b.addEventListener('click', async () => { const m = S.minta.find(x => x.id === b.dataset.mk), t = b.dataset.t; const s = $(`#mj-${m.id}-${t}`); if (!s) return; const n = Number($(`#mn-${m.id}-${t}`).value); if (!(n > 0)) return toast('Isi jumlah.'); b.disabled = true; if (await sendFromStock(m.blok_id, m.id, s.value, n)) renderKirim(shell); b.disabled = false; }));
   $$('[data-sk]').forEach(b => b.addEventListener('click', async () => { const bid = b.dataset.sk; const s = $(`#sj-${CSS.escape(bid)}`); if (!s) return; const n = Number($(`#sn-${CSS.escape(bid)}`).value); if (!(n > 0)) return toast('Isi jumlah.'); b.disabled = true; if (await sendFromStock(bid, null, s.value, n)) renderKirim(shell); b.disabled = false; }));
   $$('[data-tr]').forEach(b => b.addEventListener('click', async () => { await upd('kirim', { id: b.dataset.tr }, { status: 'diterima' }); toast('Bibit diterima di lapangan.'); renderKirim(shell); }));
