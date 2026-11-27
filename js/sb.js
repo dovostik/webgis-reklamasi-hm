@@ -152,14 +152,15 @@ function makeMock() {
     async rpc(fn, a) {
       if (fn === 'next_number') { db.counter[a.p_name] = (db.counter[a.p_name] || 0) + (a.p_n || 1); persist(); return db.counter[a.p_name]; }
       if (fn === 'set_kapasitas') { let c = 0; tbl('bedengan').forEach(r => { if (a.p_kode.includes(r.kode)) { r.kapasitas = a.p_n; c++; } }); persist(); return c; }
+      const reopenMinta = bid => { const m = tbl('minta').filter(x => x.blok_id === bid && x.tipe === 'tanam').sort((x, y) => String(y.created_at).localeCompare(String(x.created_at)))[0]; if (m) m.status = 'terbuka'; };
       if (fn === 'batal_penyelesaian') { const p = tbl('periode').find(r => r.id === a.p_periode); if (!p || p.tipe !== 'cek1' || !['pp_diajukan', 'siap_inspeksi'].includes(p.status)) throw new ApiError('Hanya penanaman yang sudah dinyatakan selesai dan belum diinspeksi yang bisa dibatalkan');
         const T = tbl('tampung_log'), n = T.filter(r => r.blok_id === p.blok_id && r.tipe === 'tanam').reduce((s, r) => s + r.n, 0); db.tampung_log = T.filter(r => !(r.blok_id === p.blok_id && r.tipe === 'tanam'));
         const h = { at: now(), oleh: db.__user?.id, alasan: a.p_alasan, status: p.status, diajukan_at: p.pp?.diajukan_at, diajukan_oleh: p.pp?.oleh, tertanam: n, ba_id: p.pp?.ba_id };
-        const ba = p.pp?.ba_id && tbl('ba').find(r => r.id === p.pp.ba_id); if (ba) ba.batal = h; p.pp = { batal: [...(p.pp?.batal || []), h] }; p.status = 'pelaksanaan'; p.vendor_selesai_at = null; p.kirim_selesai = null; persist(); return h; }
+        const ba = p.pp?.ba_id && tbl('ba').find(r => r.id === p.pp.ba_id); if (ba) ba.batal = h; p.pp = { batal: [...(p.pp?.batal || []), h] }; p.status = 'pelaksanaan'; p.vendor_selesai_at = null; p.kirim_selesai = null; reopenMinta(p.blok_id); persist(); return h; }
       if (fn === 'set_kirim_selesai') { const p = tbl('periode').find(r => r.id === a.p_periode); if (!p || p.tipe !== 'cek1' || p.status !== 'pelaksanaan') throw new ApiError('Hanya penanaman yang sedang berjalan');
         if (a.p_set && tbl('kirim').some(k => k.blok_id === p.blok_id && k.status === 'dikirim')) throw new ApiError('Masih ada bibit dalam pengiriman. Tunggu diterima vendor dulu.');
         if (a.p_set && tbl('kirim_mat').some(k => k.blok_id === p.blok_id && k.status === 'dikirim')) throw new ApiError('Masih ada bahan dalam pengiriman. Tunggu diterima vendor dulu.');
-        if (a.p_set) tbl('minta').forEach(m => { if (m.blok_id === p.blok_id && m.status === 'terbuka') m.status = 'selesai'; });
+        if (a.p_set) tbl('minta').forEach(m => { if (m.blok_id === p.blok_id && m.status === 'terbuka') m.status = 'selesai'; }); else reopenMinta(p.blok_id);
         p.kirim_selesai = a.p_set ? { at: now(), oleh: db.__user?.id } : null; persist(); return p.kirim_selesai; }
       throw new ApiError('rpc ' + fn + ' tidak ada di demo');
     },
