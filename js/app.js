@@ -506,12 +506,27 @@ const ppFotos = p => (p.pp?.foto || []).length ? `<div class="grid2">${p.pp.foto
 async function laporTanam(b, p) {
   if (p.tipe === 'cek1' && !p.kirim_selesai) return toast('Menunggu GL Nursery menyatakan semua bibit dan bahan sudah terkirim.', 3500);
   const stok = L.stokTampung(b.id); const foto = [null, null, null, null], meta = [null, null, null, null];
+  // pengajuan ulang setelah dibatalkan: foto pengajuan sebelumnya dipakai lagi (bisa diganti)
+  const prev = (p.pp?.batal || []).slice(-1)[0], prevBA = prev?.ba_id && S.ba.find(a => a.id === prev.ba_id);
+  const prevN = prev ? (prev.foto || []).filter(Boolean).length || (prevBA?.data?.foto || []).filter(f => f?.src).length : 0;
   sheet(`<form class="stack" id="lt"><h2>BA Penyelesaian Pekerjaan</h2><p class="small" style="margin:0">Isi jumlah bibit yang benar-benar tertanam per jenis. Sisa yang tidak tertanam dikembalikan lewat tombol Kembalikan ke nursery.</p>
     ${Object.entries(stok).map(([k, v]) => `<label class="f" for="lt-${k}">${esc(S.jenisMap[k]?.nama)} <small>diterima di lapangan ${fmt(v)}</small><input type="number" min="0" max="${v}" id="lt-${k}" value="${v}" inputmode="numeric"></label>`).join('')}
-    <div class="sec"><h3>4 foto kegiatan <small class="muted">wajib, lokasi harus di dalam blok</small></h3><p class="note" style="margin:0">Paling mudah: tekan tiap kotak lalu pilih <b>Kamera</b> saat berada di dalam blok. Lokasi diambil dari GPS HP dan dicetak di foto. Foto dari <b>Galeri</b> juga bisa: bila lokasi di foto tidak terbaca, dipakai lokasi HP saat memilih, jadi pilih selagi masih di blok.</p><div class="grid2">${G.PP_FOTO.map((l, i) => `<button type="button" class="btn ghost" data-pf="${i}" style="flex-direction:column;min-height:110px;padding:6px"><span id="pfi-${i}" class="small muted">+ foto</span><b class="small">${esc(l)}</b></button>`).join('')}</div></div>
+    <div class="sec"><h3>4 foto kegiatan <small class="muted">wajib, lokasi harus di dalam blok</small></h3>${prevN ? `<p class="small" style="margin:0 0 6px;color:var(--ok)">Foto dari pengajuan sebelumnya (yang dibatalkan) sudah dipasang. Tekan kotaknya bila ingin mengganti.</p>` : ''}<p class="note" style="margin:0">Paling mudah: tekan tiap kotak lalu pilih <b>Kamera</b> saat berada di dalam blok. Lokasi diambil dari GPS HP dan dicetak di foto. Foto dari <b>Galeri</b> juga bisa: bila lokasi di foto tidak terbaca, dipakai lokasi HP saat memilih, jadi pilih selagi masih di blok.</p><div class="grid2">${G.PP_FOTO.map((l, i) => `<button type="button" class="btn ghost" data-pf="${i}" style="flex-direction:column;min-height:110px;padding:6px"><span id="pfi-${i}" class="small muted">+ foto</span><b class="small">${esc(l)}</b></button>`).join('')}</div></div>
     <p class="note">Peta blok dilampirkan otomatis. Setelah dikirim, Suptend menyetujui BA PP, lalu GL owner menginspeksi 2 minggu setelah disetujui.</p>
     <p class="err" id="ltErr" hidden></p><div class="grid2"><button type="button" class="btn ghost" data-close>Batal</button><button class="btn" type="submit">Kirim BA PP</button></div></form>`, (box, close) => {
     const er = box.querySelector('#ltErr'), err = m => { er.textContent = m; er.hidden = false; };
+    if (prev) (async () => {
+      for (let i = 0; i < 4; i++) {
+        const sp = box.querySelector('#pfi-' + i);
+        try {
+          if (prev.foto?.[i]) { foto[i] = prev.foto[i]; meta[i] = prev.meta?.[i] || null; sp.innerHTML = `<img src="${await fileUrl('foto', foto[i])}" style="width:100%;height:80px;object-fit:cover;border-radius:6px" alt="">`; }
+          else if (prevBA?.data?.foto?.[i]?.src) { // BA PP sudah terbit: foto asli sudah dihapus, pakai salinan arsip di BA
+            const f = prevBA.data.foto[i]; sp.textContent = 'menyalin…'; const blob = await (await fetch(f.src)).blob(); const path = `pp/${p.id}/${i + 1}-${Date.now()}.jpg`;
+            await uploadOrQueue('foto', path, blob); foto[i] = path; meta[i] = { lat: f.lat ?? null, lon: f.lon ?? null, at: f.at || null, src: f.src_type || 'arsip' }; sp.innerHTML = `<img src="${f.src}" style="width:100%;height:80px;object-fit:cover;border-radius:6px" alt="">`;
+          }
+        } catch (e) { sp.textContent = '+ foto'; foto[i] = null; }
+      }
+    })();
     box.querySelectorAll('[data-pf]').forEach(btn => btn.addEventListener('click', async () => {
       const i = +btn.dataset.pf; const got = await pickPhotoGeo({ title: 'Foto ' + G.PP_FOTO[i], label: `${G.blokName(b)} · ${G.PP_FOTO[i]}` }); if (!got) return; const { blob, exif } = got;
       if (exif.lat == null) return toast('Lokasi tidak terbaca. Nyalakan GPS/lokasi HP dan izinkan aplikasi memakai lokasi, lalu ambil foto lewat Kamera di dalam blok.', 6500);

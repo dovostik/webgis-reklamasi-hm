@@ -902,3 +902,25 @@ where m.id in (
   where mm.tipe = 'tanam'
     and not exists (select 1 from public.minta x where x.blok_id = mm.blok_id and x.status = 'terbuka')
   order by mm.blok_id, mm.created_at desc);
+
+-- (revisi) batal_penyelesaian simpan foto
+create or replace function public.batal_penyelesaian(p_periode uuid, p_alasan text) returns jsonb
+language plpgsql security definer set search_path = public as $$
+declare p public.periode; n int; h jsonb;
+begin
+  if not public.has_role('admin','spv','suptend') then raise exception 'Hanya SPV, Suptend, atau admin yang boleh membatalkan penyelesaian'; end if;
+  if coalesce(trim(p_alasan), '') = '' then raise exception 'Alasan pembatalan wajib diisi'; end if;
+  select * into p from public.periode where id = p_periode for update;
+  if not found then raise exception 'Pekerjaan tidak ditemukan'; end if;
+  if p.tipe <> 'cek1' or p.status not in ('pp_diajukan','siap_inspeksi') then raise exception 'Hanya penanaman yang sudah dinyatakan selesai dan belum diinspeksi yang bisa dibatalkan'; end if;
+  if exists (select 1 from public.sesi where periode_id = p.id) then raise exception 'Inspeksi sudah dimulai, penyelesaian tidak bisa dibatalkan'; end if;
+  select coalesce(sum(t.n), 0) into n from public.tampung_log t where t.blok_id = p.blok_id and t.tipe = 'tanam';
+  delete from public.tampung_log where blok_id = p.blok_id and tipe = 'tanam';
+  h := jsonb_build_object('at', now(), 'oleh', auth.uid(), 'alasan', p_alasan, 'status', p.status, 'diajukan_at', p.pp->>'diajukan_at', 'diajukan_oleh', p.pp->>'oleh', 'tertanam', n, 'ba_id', p.pp->>'ba_id', 'foto', p.pp->'foto', 'meta', p.pp->'meta');
+  update public.periode set status = 'pelaksanaan', vendor_selesai_at = null, kirim_selesai = null,
+    pp = jsonb_build_object('batal', coalesce(p.pp->'batal', '[]'::jsonb) || jsonb_build_array(h)) where id = p.id;
+  if p.pp ? 'ba_id' then update public.ba set batal = h where id = (p.pp->>'ba_id')::uuid; end if;
+  -- buka lagi permintaan bibit penanaman terakhir supaya nursery bisa mengirim kekurangan bibit
+  update public.minta set status = 'terbuka' where id = (select id from public.minta where blok_id = p.blok_id and tipe = 'tanam' order by created_at desc limit 1);
+  return h;
+end $$;
