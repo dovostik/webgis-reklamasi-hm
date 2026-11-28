@@ -99,10 +99,12 @@ function bedSheet(kode, shell) {
     <div><div class="row between small"><span>Terisi</span><span class="mono">${fmt(f)} / ${fmt(cap)}${isRole('admin', 'nursery') ? ' <a href="#" id="capEd" class="small">Ubah kapasitas</a>' : ''}</span></div><div class="bar"><span style="width:${Math.min(100, f / cap * 100)}%"></span></div></div>
     ${ls.map(l => { const st = L.stage(l); return `<div class="sec"><div class="row between"><b>${esc(jn(l.jenis))}${l.sumber === 'beli' ? ' <span class="pill s-pend">Beli</span>' : ''}</b>${st.aklim ? `<span class="pill s-warn">Aklimatisasi${st.left > 0 ? ' · ' + st.left + ' hari' : ' · hitung'}</span>` : st.ready ? '<span class="pill s-ok">Siap kirim</span>' : st.due ? '<span class="pill s-warn">Waktunya pindah</span>' : `<span class="pill s-idle">${st.left} hari lagi</span>`}</div><dl class="kv"><dt>Jumlah</dt><dd>${fmt(l.jumlah)}</dd>${l.sumber === 'beli' ? `<dt>Asal</dt><dd>Beli · ${esc(S.beli?.find(x => x.id === l.beli_id)?.pemasok || '')}</dd><dt>Datang</dt><dd>${tgl(l.tgl_sapih)}</dd>` : `<dt>Sapih</dt><dd>${tgl(l.tgl_sapih)}</dd>`}<dt>Masuk bedengan</dt><dd>${tgl(l.tgl_masuk)}</dd>${l.sumber === 'beli' ? '' : `<dt>Umur</dt><dd>${fmt(G.diffDays(G.today(), l.tgl_sapih) / 7, 1)} minggu</dd>`}</dl>${can && !st.aklim ? `<div class="grid2"><button class="btn ghost sm" data-afk="${l.id}">Catat mati/afkir</button>${st.due ? `<button class="btn sm" data-move="${l.id}">Pindahkan</button>` : pj && pj.tahap === 'BST' && realRoom(l.jenis) > 0 ? `<button class="btn sm" data-mvreal="${l.id}">Pindah ke BST asli</button>` : '<span></span>'}</div>` : ''}</div>`; }).join('') || '<p class="muted small" style="margin:0">Bedengan kosong.</p>'}
     ${can && ['Pembesaran', 'BST'].includes(L.tahapOf(kode)) ? `<button class="btn block" id="fillBed">Isi bedengan ini</button>` : ''}
+    ${can && ls.some(l => l.jumlah > 0 && !L.stage(l).aklim) ? `<button class="btn ghost block" id="rapiBed">Pindah ke bedengan lain (se-cluster)</button>` : ''}
     ${can && L.tahapOf(kode) === 'Penyapihan' ? `<form class="sec" id="nl"><h3>Lot baru (sapih ke polybag)</h3><div class="grid2"><label class="f" for="nlJ">Jenis<select id="nlJ">${S.jenisAktif.filter(j => j.tersedia !== false).map(j => `<option value="${j.kode}">${esc(j.nama)}</option>`).join('')}</select></label><label class="f" for="nlN">Jumlah bibit<input id="nlN" type="number" min="1" inputmode="numeric" value="${Math.max(0, Math.min(1200, cap - f))}"></label></div>${crewName()}<p class="note">Polybag kecil berkurang otomatis sesuai jumlah bibit.</p><p class="err" id="nlErr" hidden></p><button class="btn" type="submit">Tambah lot</button></form>` : ''}
     ${hist.length ? `<details class="sec"><summary class="small"><b>Riwayat pinjam bedengan (${hist.length})</b></summary><ul class="small" style="margin:6px 0 0;padding-left:18px">${hist.map(h => `<li>${tgl(h.mulai)} → ${h.selesai_at ? tgl(h.selesai_at) : 'sekarang'} · dipakai ${esc(h.tahap)} · ${esc(h.alasan || '-')} · ${esc(nm(h.oleh))}${h.selesai_at ? ` · dikembalikan ${esc(h.selesai_alasan || '')}${h.selesai_oleh ? ' oleh ' + esc(nm(h.selesai_oleh)) : ''}` : ''}</li>`).join('')}</ul></details>` : ''}
     <button class="btn ghost block" data-close>Tutup</button></div>`, (box, close) => {
     const fb = box.querySelector('#fillBed'); if (fb) fb.addEventListener('click', () => { close(); fillSheet(kode, shell); });
+    const rb = box.querySelector('#rapiBed'); if (rb) rb.addEventListener('click', () => { close(); rapiSheet(kode, shell); });
     const pn = box.querySelector('#pjNew'); if (pn) pn.addEventListener('click', () => { close(); pinjamSheet(b, shell); });
     const pe = box.querySelector('#pjEnd'); if (pe) pe.addEventListener('click', async () => {
       const ls2 = L.lotsIn(kode); if (!(await confirmSheet(`Kembalikan ${esc(kode)} menjadi bedengan ${esc(b.tahap)}?${ls2.length ? ` Masih ada ${fmt(L.fill(kode))} bibit di sini; tahapnya akan dihitung ulang sebagai ${esc(b.tahap)}.` : ''}`, 'Kembalikan'))) return;
@@ -122,6 +124,48 @@ function bedSheet(kode, shell) {
       await ins('lot_log', { lot_id: id, tipe: 'baru', n, oleh: S.me.id, nama_pencatat: who });
       const pb = S.barang.find(x => x.nama === 'Polybag kecil'); if (pb && pb.stok != null) { await upd('barang', { nama: pb.nama }, { stok: Number(pb.stok) - n }); await ins('barang_tx', { barang: pb.nama, tipe: 'keluar', n, keperluan: 'Penyapihan', lokasi: 'Nursery ' + kode, oleh: S.me.id }); }
       close(); toast(`Lot ${jn(j)} ${fmt(n)} bibit ditambahkan.`); renderNursery(shell);
+    });
+  });
+}
+// Rapikan stok: pindah bibit ke bedengan lain di cluster & tahap yang sama. Umur (tanggal masuk) tidak berubah.
+function rapiSheet(kode, shell) {
+  if (activeOpname()) return toast('Stock opname sedang berjalan. Pemindahan bibit dikunci sampai opname selesai.', 4000);
+  const b = L.bed(kode), T = L.tahapOf(kode), pj = L.pinjamOf(kode);
+  const ls = L.lotsIn(kode).filter(l => l.jumlah > 0 && !L.stage(l).aklim).sort((a, c) => a.tgl_masuk.localeCompare(c.tgl_masuk));
+  // tujuan: tahap sama; BST asli harus cluster sama (Fastgrow/Lokal), bedengan pinjaman boleh menerima
+  const tuj = S.bedengan.filter(x => x.kode !== kode && x.status === 'aktif' && L.tahapOf(x.kode) === T && (T !== 'BST' || L.pinjamOf(x.kode) || pj || x.cluster === b.cluster))
+    .map(x => ({ k: x.kode, room: (x.kapasitas || 1300) - L.fill(x.kode), isi: L.fill(x.kode) })).filter(x => x.room > 0)
+    .sort((a, c) => (a.isi === 0 ? 0 : 1) - (c.isi === 0 ? 0 : 1) || a.k.localeCompare(c.k, undefined, { numeric: true }));
+  if (!tuj.length) return toast(`Tidak ada bedengan ${T} lain${T === 'BST' ? ' di cluster yang sama' : ''} yang masih ada tempat.`, 3500);
+  sheet(`<form class="stack" id="rp" novalidate><h2>Pindah dari ${esc(kode)}</h2><p class="small" style="margin:0">${esc(T)}${b.cluster === 'BF' ? ' Fastgrow' : b.cluster === 'BL' ? ' Lokal' : ''} · ${fmt(L.fill(kode))} bibit. Umur bibit <b>tidak berubah</b> (tanggal masuk tetap), jadi yang sudah siap kirim tetap siap kirim.</p>
+    <label class="f" for="rpT">Bedengan tujuan<select id="rpT">${tuj.map(x => `<option value="${x.k}">${esc(x.k)} · ${x.isi ? `terisi ${fmt(x.isi)}, ` : 'kosong, '}muat ${fmt(x.room)}</option>`).join('')}</select></label>
+    <div class="list">${ls.map((l, i) => `<div class="item"><div class="grow"><b>${esc(jn(l.jenis))}</b><span>${fmt(l.jumlah)} · masuk ${tgl(l.tgl_masuk)}</span></div><input type="number" min="0" max="${l.jumlah}" inputmode="numeric" data-ri="${i}" style="width:96px" aria-label="Jumlah ${esc(jn(l.jenis))}"></div>`).join('')}</div>
+    <div class="row between"><button type="button" class="btn ghost sm" id="rpAll">Pindah semua</button><b id="rpSum"></b></div>
+    ${crewName()}<p class="err" id="rpE" hidden></p><div class="grid2"><button type="button" class="btn ghost" data-close>Batal</button><button class="btn" type="submit">Pindahkan</button></div></form>`, (box, close) => {
+    const q = s => box.querySelector(s), inp = [...box.querySelectorAll('[data-ri]')], room = () => tuj.find(x => x.k === q('#rpT').value).room;
+    const tot = () => inp.reduce((a, x) => a + (Math.round(Number(x.value)) || 0), 0), show = () => { q('#rpSum').textContent = `Dipindah ${fmt(tot())} · muat ${fmt(room())}`; };
+    const fill = () => { let r = room(); inp.forEach((x, i) => { const k = Math.min(ls[i].jumlah, r); x.value = k; r -= k; }); show(); };
+    fill(); q('#rpT').addEventListener('change', fill); q('#rpAll').addEventListener('click', fill); inp.forEach(x => x.addEventListener('input', show));
+    q('#rp').addEventListener('submit', async e => {
+      e.preventDefault(); const er = q('#rpE'), fail = m => { er.textContent = m; er.hidden = false; };
+      const to = q('#rpT').value, who = getCrew(box); if (!who) return fail('Isi nama pencatat.');
+      const bad = inp.find((x, i) => !(Number(x.value) >= 0) || Number(x.value) > ls[i].jumlah); if (bad) return fail(`${jn(ls[+bad.dataset.ri].jenis)} hanya ${fmt(ls[+bad.dataset.ri].jumlah)}.`);
+      if (!tot()) return fail('Isi jumlah yang dipindah.'); if (tot() > room()) return fail(`${to} hanya muat ${fmt(room())} lagi.`);
+      const bt = q('button[type=submit]'); bt.disabled = true;
+      try {
+        for (const x of inp) {
+          const n = Math.round(Number(x.value)) || 0; if (!n) continue; const l = ls[+x.dataset.ri];
+          // gabung ke lot di tujuan bila jenis, tanggal masuk, tanggal sapih, dan sumbernya sama
+          const same = S.lot.find(y => y.bedengan === to && y.jumlah > 0 && y.jenis === l.jenis && y.tgl_masuk === l.tgl_masuk && y.tgl_sapih === l.tgl_sapih && (y.sumber || 'mandiri') === (l.sumber || 'mandiri'));
+          let tid;
+          if (same) { tid = same.id; await upd('lot', { id: same.id }, { jumlah: same.jumlah + n }); }
+          else { tid = uid(); await ins('lot', { id: tid, bedengan: to, jenis: l.jenis, jumlah: n, tgl_sapih: l.tgl_sapih, tgl_masuk: l.tgl_masuk, sumber: l.sumber || 'mandiri', beli_id: l.beli_id || null, created_by: S.me.id }); }
+          await ins('lot_log', { lot_id: tid, tipe: 'pindah_masuk', n, ket: 'rapikan stok, dari ' + kode, oleh: S.me.id, nama_pencatat: who });
+          await upd('lot', { id: l.id }, { jumlah: l.jumlah - n });
+          await ins('lot_log', { lot_id: l.id, tipe: 'pindah_keluar', n, ket: 'rapikan stok, ke ' + to, oleh: S.me.id, nama_pencatat: who });
+        }
+        close(); toast(`${fmt(tot())} bibit dipindah ${kode} → ${to}.`, 3000); renderNursery(shell);
+      } catch (x) { bt.disabled = false; fail(x.message); }
     });
   });
 }
