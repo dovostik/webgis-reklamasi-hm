@@ -932,3 +932,6 @@ alter table public.ba add column if not exists tagih jsonb;
 insert into public.setting (k, v) values ('exdas_pekerja', '[]'), ('exdas_tarif', '6930000'), ('hrga_supt', '"M. Hazri"') on conflict (k) do nothing;
 drop policy if exists setting_u on public.setting;
 create policy setting_u on public.setting for update to authenticated using (public.has_role('admin','spv','suptend','admrek')) with check (public.has_role('admin','spv','suptend','admrek'));
+
+-- pengajiran ExDAS (kasus khusus) per blok
+insert into public.setting (k, v) values ('exdas_pengajiran', '{}') on conflict (k) do nothing;

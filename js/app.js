@@ -384,7 +384,8 @@ function renderBlok(id) {
     if (p.status === 'inspeksi') { const s = S.sesi.find(x => x.periode_id === p.id && !x.selesai_at); act += `<div class="card stack"><h2>Sesi berjalan</h2><p class="small" style="margin:0">Oleh ${esc(nm(s?.oleh))} sejak ${tgl(s?.mulai_at)} ${jam(s?.mulai_at)}.</p><a class="btn block" href="#sesi/${s?.id}">Lanjutkan sesi</a></div>`; }
   }
   act += ksBlokCard(p);
-  { const tm = terminInfo(b); if (tm && !isRole('bumdes', 'nursery', 'crew')) act += `<div class="card stack"><h2>Termin pembayaran ExDAS</h2>${tm.map(x => `<div class="sec"><div class="row between"><b>Termin ${x.ke} · ${x.persen}%</b><span class="pill ${x.ba?.tagih ? 's-pend' : x.siap ? 's-ok' : 's-idle'}">${x.ba?.tagih ? 'Sudah ditagih' : x.siap ? 'Siap ditagih' : 'Belum'}</span></div><p class="small" style="margin:2px 0 0">${x.ket}${x.ba?.tagih ? `<br>Ditagih ${tgl(x.ba.tagih.at)} oleh ${esc(nm(x.ba.tagih.oleh))}${x.ba.tagih.ket ? ' · ' + esc(x.ba.tagih.ket) : ''}` : ''}</p>${x.siap && isRole('admin', 'spv', 'suptend', 'admrek') ? `<div class="grid2" style="margin-top:6px">${!x.ba?.tagih ? `<button class="btn ghost sm" data-tagih="${x.ba.id}" data-ke="${x.ke}">Tandai sudah ditagih</button>` : '<span></span>'}<button class="btn ghost sm" data-slip="${x.ba.id}">Slip gaji (Excel)</button></div>` : ''}</div>`).join('')}</div>`; }
+  if ((b.layer === 'bastl' || b.asal_bastl) && !isRole('bumdes', 'nursery', 'crew')) { const tm = terminInfo(b), adm = isRole('admin', 'spv', 'suptend', 'admrek'), pj = exPengajiran()[b.id];
+    if (tm || adm) act += `<div class="card stack"><div class="row between"><h2>Termin pembayaran ExDAS</h2><span class="small muted">${pj ? '3 invoice' : '2 invoice'}</span></div>${(tm || []).map(x => `<div class="sec"><div class="row between"><b>${x.judul}${x.persen ? ' · ' + x.persen + '%' : ''}</b><span class="pill ${x.tagih ? 's-pend' : x.siap ? 's-ok' : 's-idle'}">${x.kode === 'pj' ? 'Sudah dibayar' : x.tagih ? 'Sudah ditagih' : x.siap ? 'Siap ditagih' : 'Belum'}</span></div><p class="small" style="margin:2px 0 0"><b>Rp ${fmt(x.nilai)}</b> · ${x.ket}${x.tagih && x.kode !== 'pj' ? `<br>Ditagih ${tgl(x.tagih.at)} oleh ${esc(nm(x.tagih.oleh))}${x.tagih.ket ? ' · ' + esc(x.tagih.ket) : ''}` : ''}</p>${x.siap && adm ? `<div class="grid2" style="margin-top:6px">${x.kode === 'pj' ? '<button class="btn ghost sm" id="pjEd">Ubah / hapus</button>' : !x.tagih ? `<button class="btn ghost sm" data-tagih="${x.ba.id}" data-ke="${x.ke}">Tandai sudah ditagih</button>` : '<span></span>'}<button class="btn ghost sm" data-slip="${x.key}">Slip gaji (Excel)</button></div>` : ''}</div>`).join('')}${adm && !pj ? '<button class="btn ghost sm block" id="pjEd">+ Catat pengajiran (kasus khusus, sudah dibayar)</button>' : ''}<p class="note" style="margin:0">Harga total Rp ${fmt(exTarif())}/Ha · total ${fmt(b.ha, 2)} Ha = Rp ${fmt(Math.round((Number(b.ha) || 0) * exTarif()))}.</p></div>`; }
   // analisa penyelesaian penanaman + tombol batal (SPV / Suptend / admin) selama belum diinspeksi
   if (p && p.tipe === 'cek1' && ['pp_diajukan', 'siap_inspeksi'].includes(p.status) && isRole('admin', 'spv', 'suptend', 'owner')) {
     const an = analisaTanam(b, p, n), bisa = isRole('admin', 'spv', 'suptend') && !S.sesi.some(s => s.periode_id === p.id);
@@ -462,6 +463,7 @@ function renderBlok(id) {
   on('#gAjukan', async () => { await upd('periode', { id: p.id }, { status: 'menunggu_persetujuan', hasil: diajukan() }); toast('BA KP diajukan ke Suptend.'); route(); });
   on('#aPP', async () => { await approvePP(p); route(); });
   on('#aBatal', async () => batalSelesai(b, p));
+  on('#pjEd', async () => { const { pengajiranSheet } = await import('./upah.js'); pengajiranSheet(b, route); });
   $$('[data-slip]').forEach(bt => bt.addEventListener('click', async () => { const { slipSheet } = await import('./upah.js'); slipSheet([bt.dataset.slip], route); }));
   $$('[data-tagih]').forEach(bt => bt.addEventListener('click', () => sheet(`<form class="stack" id="tgf"><h2>Termin ${bt.dataset.ke} sudah ditagih</h2><label class="f" for="tgK">No. invoice / keterangan <small>opsional</small><input id="tgK"></label><div class="grid2"><button type="button" class="btn ghost" data-close>Batal</button><button class="btn" type="submit">Simpan</button></div></form>`, (box, close) => {
     box.querySelector('#tgf').addEventListener('submit', async e => { e.preventDefault(); try { await upd('ba', { id: bt.dataset.tagih }, { tagih: { at: new Date().toISOString(), oleh: S.me.id, ket: box.querySelector('#tgK').value.trim() || null } }, { offline: false }); close(); toast('Tercatat sudah ditagih.'); route(); } catch (x) { toast(x.net ? 'Butuh sinyal.' : x.message); } });
@@ -479,14 +481,19 @@ export const tagItem = t => { const ev = L.events(t.id); const last = ev[ev.leng
 function nextHRP() { let mx = 0; S.blok.forEach(b => { const m = /^HRP-(\d+)/.exec(b.nama || ''); if (m) mx = Math.max(mx, +m[1]); }); return 'HRP-' + (mx + 1); }
 
 // termin pembayaran ExDAS (alur baru): 75% setelah BA Penilaian Penyelesaian Pekerjaan, 25% setelah BA KPR dan sulam selesai
+const setV = k => (S.setting || []).find(x => x.k === k)?.v;
+export const exTarif = () => Number(setV('exdas_tarif')) || 6930000;
+export const exPengajiran = () => { const v = setV('exdas_pengajiran'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; };
+// termin pembayaran ExDAS per blok (rupiah): [pengajiran (kasus khusus, sudah dibayar di depan)] + termin 1 (75%, dikurangi pengajiran) + termin 2 (25%)
 export function terminInfo(b) {
-  const bas = S.ba.filter(a => a.blok_id === b.id && a.data?.v2 && !a.batal); if (!bas.length) return null;
+  const pj = exPengajiran()[b.id], bas = S.ba.filter(a => a.blok_id === b.id && a.data?.v2 && !a.batal); if (!bas.length && !pj) return null;
   const kp = bas.find(a => a.jenis === 'KP'), kpr = bas.find(a => a.jenis === 'KPR'), ret = kpr && S.periode.find(p => p.id === kpr.periode_id);
-  const lnk = a => `<a href="#ba/${a.id}">${esc(a.nomor)}</a>`;
-  return [
-    { ke: 1, persen: 75, ba: kp, siap: !!kp, ket: kp ? `BA Penilaian Penyelesaian Pekerjaan ${lnk(kp)} · ${tgl(kp.created_at)}` : 'Setelah BA Penilaian Penyelesaian Pekerjaan terbit.' },
-    { ke: 2, persen: 25, ba: kpr, siap: !!kpr && ret?.status === 'selesai', ket: !kpr ? 'Setelah BA Penilaian Pekerjaan Retensi terbit dan sulam selesai.' : ret?.status === 'selesai' ? `BA KPR ${lnk(kpr)} · sulam selesai ${tgl(ret.approved_at || kpr.created_at)}` : `BA KPR ${lnk(kpr)} terbit; menunggu vendor menyelesaikan sulam ${L.openBlok(b.id).length} tanaman mati.` }
-  ];
+  const lnk = a => `<a href="#ba/${a.id}">${esc(a.nomor)}</a>`, tf = exTarif(), ha = Number(b.ha) || 0, pjN = pj ? Math.round(Number(pj.ha) * Number(pj.tarif)) : 0;
+  const out = [];
+  if (pj) out.push({ kode: 'pj', key: 'pj:' + b.id, ke: 0, judul: 'Pengajiran', persen: null, ha: Number(pj.ha), nilai: pjN, siap: true, tagih: { at: pj.at, oleh: pj.oleh, ket: pj.ket || 'sudah dibayar' }, ket: `Kasus khusus, dibayar di depan: ${fmt(pj.ha, 2)} Ha × Rp ${fmt(pj.tarif)}/Ha${pj.ket ? ' · ' + esc(pj.ket) : ''}. Dipotong dari termin 1.` });
+  out.push({ kode: 't1', key: kp?.id || 't1:' + b.id, ke: 1, judul: 'Termin 1', persen: 75, ba: kp, ha, nilai: Math.round(ha * tf * 0.75) - pjN, siap: !!kp, tagih: kp?.tagih, ket: (kp ? `BA Penilaian Penyelesaian Pekerjaan ${lnk(kp)} · ${tgl(kp.created_at)}` : 'Setelah BA Penilaian Penyelesaian Pekerjaan terbit.') + (pjN ? ` Rp ${fmt(Math.round(ha * tf * 0.75))} − pengajiran Rp ${fmt(pjN)}.` : '') });
+  out.push({ kode: 't2', key: kpr?.id || 't2:' + b.id, ke: 2, judul: 'Termin 2', persen: 25, ba: kpr, ha, nilai: Math.round(ha * tf * 0.25), siap: !!kpr && ret?.status === 'selesai', tagih: kpr?.tagih, ket: !kpr ? 'Setelah BA Penilaian Pekerjaan Retensi terbit dan sulam selesai.' : ret?.status === 'selesai' ? `BA KPR ${lnk(kpr)} · sulam selesai ${tgl(ret.approved_at || kpr.created_at)}` : `BA KPR ${lnk(kpr)} terbit; menunggu vendor menyelesaikan sulam ${L.openBlok(b.id).length} tanaman mati.` });
+  return out;
 }
 // bandingkan rencana kebutuhan bibit dengan yang dikirim, dikembalikan, dan dilaporkan tertanam di BA PP
 function analisaTanam(b, p, n) {
