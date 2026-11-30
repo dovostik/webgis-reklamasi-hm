@@ -9,8 +9,8 @@ const { esc, fmt, tgl, jam } = G;
 
 const JUDUL = { PP: 'BERITA ACARA PENYELESAIAN PEKERJAAN', KP: 'BERITA ACARA KEBERHASILAN PENILAIAN', KPR: 'BERITA ACARA KEBERHASILAN PENILAIAN RETENSI', SO: 'BERITA ACARA STOCK OPNAME' };
 const KODE = { PP: 'PP', KP: 'KP', KPR: 'KPR', SO: 'SO' };
-// BA ExDAS alur baru: inspeksi 1 = BA Penilaian Pekerjaan (tabel tanaman mati), retensi = BA Keberhasilan Penilaian Retensi
-export const judul = a => a.jenis === 'KP' && a.data?.v2 ? 'BERITA ACARA PENILAIAN PEKERJAAN PENANAMAN' : JUDUL[a.jenis];
+// BA ExDAS alur baru: inspeksi 1 = BA Penilaian Penyelesaian Pekerjaan (tabel tanaman mati), retensi = BA Penilaian Pekerjaan Retensi
+export const judul = a => a.data?.v2 ? (a.jenis === 'KP' ? 'BERITA ACARA PENILAIAN PENYELESAIAN PEKERJAAN' : a.jenis === 'KPR' ? 'BERITA ACARA PENILAIAN PEKERJAAN RETENSI' : JUDUL[a.jenis]) : JUDUL[a.jenis];
 // angka → kata (untuk tanggal BA)
 function terbilang(n) {
   const s = ['', 'Satu', 'Dua', 'Tiga', 'Empat', 'Lima', 'Enam', 'Tujuh', 'Delapan', 'Sembilan', 'Sepuluh', 'Sebelas'];
@@ -102,7 +102,7 @@ export async function approvePeriode(p) {
   if (!p.hasil?.final) return toast('Hasil belum ≥ 90%. BA tidak bisa terbit.');
   if (!v2 && L.openGL(p).length) return toast('Masih ada tag GL yang belum disulam vendor.');
   const mati = v2 ? (p.hasil?.rows?.[2]?.m ?? 0) : 0;
-  if (!(await confirmSheet(v2 ? `Setujui ${p.tipe === 'cek1' ? 'BA Penilaian Pekerjaan' : 'BA Keberhasilan Penilaian Retensi'} ${esc(G.blokName(b))}: ${fmt(mati)} tanaman mati, hidup ${fmt(p.pct, 2)}%? BA terbit dengan tanda tangan elektronik${p.tipe === 'cek1' ? ', lalu termin pembayaran 75% siap ditagih. Vendor menyulam semua tanaman mati; inspeksi retensi 2 minggu lagi.' : '. Vendor tetap menyulam tanaman mati; termin 25% siap ditagih setelah sulam selesai.'}` : `Setujui hasil ${fmt(p.pct, 2)}% di ${esc(G.blokName(b))} dan terbitkan BA dengan tanda tangan elektronik? Foto inspeksi asli diarsipkan ringkas di BA lalu dihapus dari penyimpanan.`, 'Setujui & terbitkan'))) return;
+  if (!(await confirmSheet(v2 ? `Setujui ${p.tipe === 'cek1' ? 'BA Penilaian Penyelesaian Pekerjaan' : 'BA Penilaian Pekerjaan Retensi'} ${esc(G.blokName(b))}: ${fmt(mati)} tanaman mati, hidup ${fmt(p.pct, 2)}%? BA terbit dengan tanda tangan elektronik${p.tipe === 'cek1' ? ', lalu termin pembayaran 75% siap ditagih. Vendor menyulam semua tanaman mati; inspeksi retensi 2 minggu lagi.' : '. Vendor tetap menyulam tanaman mati; termin 25% siap ditagih setelah sulam selesai.'}` : `Setujui hasil ${fmt(p.pct, 2)}% di ${esc(G.blokName(b))} dan terbitkan BA dengan tanda tangan elektronik? Foto inspeksi asli diarsipkan ringkas di BA lalu dihapus dari penyimpanan.`, 'Setujui & terbitkan'))) return;
   { const dup = dupSigner(signers(p).ttd); if (dup) return toast(dup, 7000); }
   try {
     toast('Menerbitkan BA…', 8000);
@@ -175,7 +175,7 @@ function bodyKPv2(a) {
     : `<table class="g" style="margin:6px auto 0;min-width:70%"><thead><tr><th>No</th><th>Jumlah Tanaman Tertanam</th><th>Tanaman Mati</th><th>Persentase Mati</th></tr></thead><tbody><tr><td ${td}>1</td><td ${td}>${fmt(r.r)}</td><td ${td}>${fmt(r.m)}</td><td ${td}>${fmt(r.r ? r.m / r.r * 100 : 0, 1)}%</td></tr></tbody></table>`;
   const id = `<table class="id"><tr><td>Blok</td><td>: ${esc(d.blok.nama)}</td></tr><tr><td>Luas</td><td>: ${fmt(d.blok.ha, 2)} Ha</td></tr>${d.blok.kode_bastl ? `<tr><td>Kode BASTL</td><td>: ${esc(d.blok.kode_bastl)}</td></tr>` : ''}<tr><td>Hasil Penilaian</td><td>:</td></tr></table>`;
   const intro = ret ? `telah dilakukan penilaian retensi hasil pekerjaan Penanaman di Area Reklamasi PT. Hamparan Mulya dengan hasil sebagai berikut:`
-    : `telah dilakukan penilaian pekerjaan Penanaman di Area Reklamasi PT. Hamparan Mulya, 2 (dua) minggu setelah Berita Acara Penyelesaian Pekerjaan, dengan metode sensus (penyapuan seluruh jalur dan pencatatan seluruh tanaman mati), dengan hasil sebagai berikut:`;
+    : `telah dilakukan penilaian penyelesaian pekerjaan Penanaman di Area Reklamasi PT. Hamparan Mulya, 2 (dua) minggu setelah Berita Acara Penyelesaian Pekerjaan, dengan metode sensus (penyapuan seluruh jalur dan pencatatan seluruh tanaman mati), dengan hasil sebagai berikut:`;
   const after = ret ? '' : `<p>Seluruh tanaman mati hasil penilaian ini wajib disulam oleh pelaksana. Penilaian retensi dilakukan 2 (dua) minggu setelah berita acara ini dengan metode yang sama.</p>`;
   return `<p style="text-indent:40px;text-align:justify">Pada hari ini ${hariPanjang(d.tanggal)} ${intro}</p>${id}${tbl}${after}
     <p style="text-indent:40px;text-align:justify">Demikian Berita Acara ini dibuat dengan sebenar-benarnya, agar dapat dipergunakan sebagaimana mestinya.</p><p>Muara Teweh, ${tglTxt}</p>

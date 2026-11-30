@@ -31,6 +31,7 @@ const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': 
 const tg = v => v ? new Date(v).toLocaleString('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }) + ' WIB' : '–';
 const tgl = v => v ? new Date(v + (String(v).length === 10 ? 'T00:00:00+07:00' : '')).toLocaleDateString('id-ID', { timeZone: 'Asia/Jakarta', day: 'numeric', month: 'long', year: 'numeric' }) : '–';
 const JUDUL = { PP: 'Berita Acara Penyelesaian Pekerjaan', KP: 'Berita Acara Keberhasilan Penilaian', KPR: 'Berita Acara Keberhasilan Penilaian Retensi', SO: 'Berita Acara Stock Opname' };
+const JUDUL2 = { KP: 'Berita Acara Penilaian Penyelesaian Pekerjaan', KPR: 'Berita Acara Penilaian Pekerjaan Retensi' };
 const OK = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m8 12 3 3 5-6"/></svg>';
 const NO = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6M9 9l6 6"/></svg>';
 const bad = m => { out.innerHTML = `<div class="st bad">${NO}<span>${m}</span></div><p class="note">Dokumen dengan QR ini tidak tercatat di sistem PT Hamparan Mulya. Hubungi Departemen Reklamasi untuk konfirmasi.</p>`; };
@@ -47,7 +48,7 @@ const bad = m => { out.innerHTML = `<div class="st bad">${NO}<span>${m}</span></
     if (s && !p) return bad('Penanda tangan tidak ditemukan di dokumen ini');
     out.innerHTML = `<div class="st ok">${OK}<span>${p ? 'Tanda tangan asli dan tercatat di sistem' : 'Dokumen asli dan tercatat di sistem'}</span></div>
       ${p ? `<h1>${esc(p.nama)}</h1><dl><dt>Jabatan</dt><dd>${esc(p.jabatan)}</dd><dt>Ditandatangani</dt><dd>${tg(p.at)}</dd></dl><div style="height:14px"></div>` : ''}
-      <dl><dt>Dokumen</dt><dd>${esc(JUDUL[d.jenis] || 'Berita Acara ' + d.jenis)}</dd><dt>Nomor</dt><dd>${esc(d.nomor)}</dd><dt>Objek</dt><dd>${esc(d.objek || '–')}</dd><dt>Tanggal</dt><dd>${tgl(d.tanggal)}</dd><dt>Sidik dokumen</dt><dd class="sidik">${esc(d.sidik || '–')}</dd></dl>
+      <dl><dt>Dokumen</dt><dd>${esc((d.unit === 'TEWEH' && JUDUL2[d.jenis]) || JUDUL[d.jenis] || 'Berita Acara ' + d.jenis)}</dd><dt>Nomor</dt><dd>${esc(d.nomor)}</dd><dt>Objek</dt><dd>${esc(d.objek || '–')}</dd><dt>Tanggal</dt><dd>${tgl(d.tanggal)}</dd><dt>Sidik dokumen</dt><dd class="sidik">${esc(d.sidik || '–')}</dd></dl>
       ${(d.semua || []).length ? `<div class="list"><b style="font-size:13px">Semua penanda tangan</b>${d.semua.map(x => `<div><b>${esc(x.nama)}</b><span>${esc(x.jabatan)}${x.at ? ' · ' + tg(x.at) : ''}</span></div>`).join('')}</div>` : ''}
       <p class="note">Cocokkan <b>sidik dokumen</b> di atas dengan yang tercetak di bagian bawah BA. Jika berbeda, isi BA cetakan tersebut sudah diubah.</p>`;
   } catch (e) { out.innerHTML = `<div class="st bad">${NO}<span>Tidak bisa memeriksa sekarang</span></div><p class="note">Periksa sinyal internet lalu scan ulang QR.</p>`; }

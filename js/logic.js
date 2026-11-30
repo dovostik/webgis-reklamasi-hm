@@ -1,5 +1,5 @@
 // Aturan bisnis reklamasi & nursery (dipakai semua layar).
-// standar per pohon: pupuk kandang 1 kg, NPK 50 g (penanaman/retensi), NPK 100 g (rotasi perawatan BUMDES); LCC 20 kg per Ha
+// standar per pohon: pupuk kandang 1 kg, NPK 50 g (penanaman saja; retensi hanya sulam), NPK 100 g (rotasi perawatan BUMDES); LCC 20 kg per Ha
 // titik label blok: centroid (luas) cincin luar poligon terbesar, [lat, lon]
 export function labelPt(geom) {
   if (!geom) return null; const polys = geom.type === 'Polygon' ? [geom.coordinates] : geom.type === 'MultiPolygon' ? geom.coordinates : [];
@@ -101,11 +101,11 @@ export function makeLogic(S) {
   }
   function lockInfo(p) {
     if (!p) return { why: 'Belum ada pekerjaan vendor di blok ini.' };
-    // ExDAS alur baru: inspeksi retensi 2 minggu setelah BA Penilaian Pekerjaan (atau 2 minggu setelah sulam selesai bila inspeksi ulang)
+    // ExDAS alur baru: inspeksi retensi 2 minggu setelah BA Penilaian Penyelesaian Pekerjaan (atau 2 minggu setelah sulam selesai bila inspeksi ulang)
     if (p.tipe === 'retensi' && p.hasil?.v2) {
       if (!['pelaksanaan', 'siap_inspeksi'].includes(p.status)) return { why: 'Status: ' + STATUS_LBL[p.status] + '.' };
       const ulang = S.sesi.some(s => s.periode_id === p.id && s.selesai_at), base = ulang ? (p.vendor_selesai_at || p.mulai_at) : p.mulai_at;
-      const until = addDays(tglWIB(base), 14); if (today() < until) return { why: ulang ? `Sulam hasil inspeksi retensi selesai ${tgl(base)}; inspeksi ulang 2 minggu setelahnya.` : `BA Penilaian Pekerjaan terbit ${tgl(base)}; inspeksi retensi 2 minggu setelahnya.`, until };
+      const until = addDays(tglWIB(base), 14); if (today() < until) return { why: ulang ? `Sulam hasil inspeksi retensi selesai ${tgl(base)}; inspeksi ulang 2 minggu setelahnya.` : `BA Penilaian Penyelesaian Pekerjaan terbit ${tgl(base)}; inspeksi retensi 2 minggu setelahnya.`, until };
       return null;
     }
     if (!['siap_inspeksi', 'verifikasi'].includes(p.status)) return { why: 'Status: ' + STATUS_LBL[p.status] + '.' };
@@ -117,7 +117,7 @@ export function makeLogic(S) {
   }
   function retensiInfo(p) {
     if (!p || p.tipe !== 'retensi') return null;
-    if (p.hasil?.v2) { const until = addDays(tglWIB(p.mulai_at), 14); return { until, left: diffDays(until, today()), v2: true }; } // alur baru: inspeksi retensi 2 minggu setelah BA Penilaian Pekerjaan
+    if (p.hasil?.v2) { const until = addDays(tglWIB(p.mulai_at), 14); return { until, left: diffDays(until, today()), v2: true }; } // alur baru: inspeksi retensi 2 minggu setelah BA Penilaian Penyelesaian Pekerjaan
     const c1 = selesai(p.blok_id, 'cek1').pop(); if (!c1) return null;
     const until = addMonths(tglWIB(c1.approved_at), 3); // retensi dimulai 3 bulan setelah BA KP
     return { until, left: diffDays(until, today()) };
@@ -239,7 +239,7 @@ export function makeLogic(S) {
       const b = S.blokMap[p.blok_id]; if (!b) return; const n = needs(b.ha); const want = [];
       if (p.tipe === 'cek1') want.push(['kohe', n.sakKohe], ['npk', n.npk], ['lcc', n.lcc]);
       else if (p.tipe === 'rotasi') want.push(['npk', n.npkRawat]);
-      else if (p.tipe === 'retensi' && !p.hasil?.v2 && !(retensiInfo(p)?.left > 0)) want.push(['npk', n.npk]);
+      // retensi ExDAS: tidak ada pemupukan, hanya sulam
       want.forEach(([kel, need]) => {
         const rows = (S.kirim_mat || []).filter(k => k.periode_id === p.id && k.kel === kel);
         const sent = rows.reduce((a, k) => a + Number(k.n) * unitK(S.barang.find(x => x.nama === k.barang)?.satuan, MAT[kel].sat), 0); // sisa yang kembali tidak membuka permintaan lagi
