@@ -482,7 +482,7 @@ function nextHRP() { let mx = 0; S.blok.forEach(b => { const m = /^HRP-(\d+)/.ex
 
 // termin pembayaran ExDAS (alur baru): 75% setelah BA Penilaian Penyelesaian Pekerjaan, 25% setelah BA KPR dan sulam selesai
 const setV = k => (S.setting || []).find(x => x.k === k)?.v;
-export const exTarif = () => Number(setV('exdas_tarif')) || 6930000;
+export const exTarif = () => Number(setV('exdas_tarif')) || 3800000;
 export const exPengajiran = () => { const v = setV('exdas_pengajiran'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; };
 // termin pembayaran ExDAS per blok (rupiah): [pengajiran (kasus khusus, sudah dibayar di depan)] + termin 1 (75%, dikurangi pengajiran) + termin 2 (25%)
 export function terminInfo(b) {

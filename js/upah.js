@@ -6,7 +6,7 @@ import { isRole, terminInfo, exPengajiran } from './app.js';
 const { esc, fmt } = G;
 const set = k => (S.setting || []).find(x => x.k === k)?.v;
 export const canUpah = () => isRole('admin', 'spv', 'suptend', 'admrek');
-const DEF_TARIF = 6930000;
+const DEF_TARIF = 3800000;
 export const tarif = () => Number(set('exdas_tarif')) || DEF_TARIF;
 const pekerja = () => (Array.isArray(set('exdas_pekerja')) ? set('exdas_pekerja') : []).filter(p => p && p.nama);
 const nmJab = re => S.profiles.find(p => p.aktif !== false && re.test(p.jabatan || ''))?.nama;
