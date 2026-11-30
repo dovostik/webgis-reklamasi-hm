@@ -193,15 +193,28 @@ export function renderSesi(id, shell) {
   // tutup sesi
   const cl = $('#sClose'); if (cl) cl.addEventListener('click', async () => {
     if (tim.length) { if (isOnline()) { try { await flush(); await loadAll(); } catch (e) {} } const blm = anggota(s).filter(a => !a.selesai_at); if (blm.length) return toast(`Belum selesai: ${blm.map(a => a.nama).join(', ')}. Minta mereka menekan "Bagian saya selesai", atau tandai selesai di daftar tim.`, 5500); if (anggota(s).length && S.tag_event.filter(e => e.sesi_id === s.id).length !== evs.length) return renderSesi(id, shell); }
-    const realS = L.realisasi(b); const tot = realS.pio + realS.sis; const pct = tot ? (tot - dead.size) / tot * 100 : 0;
-    if (!(await confirmSheet(`Tutup sesi dengan ${dead.size} tanaman mati? Persen hidup ${fmt(pct, 2)}%. ${pct >= G.STD.ambang ? (p.vendor === 'exdas' ? (p.tipe === 'cek1' ? 'Vendor menyulam semua tag GL, lalu GL mengajukan BA Keberhasilan Penilaian.' : 'Vendor menyulam semua tag GL, lalu ExDAS mengajukan BA Keberhasilan Penilaian Retensi.') : 'Vendor wajib menyulam semua tag GL, lalu BA menunggu persetujuan Suptend.') : 'Di bawah 90%: vendor menyulam tag GL, lalu GL verifikasi ulang.'}`, 'Tutup sesi'))) return;
+    const realS = L.realisasi(b); const tot = realS.pio + realS.sis;
+    const v2 = p.vendor === 'exdas' && (p.tipe === 'cek1' || p.hasil?.v2); // alur ExDAS baru: inspeksi 1 → BA Penilaian Pekerjaan, inspeksi retensi → BA KPR
+    const nDead = v2 && p.tipe === 'retensi' ? new Set([...dead, ...L.openBlok(b.id).map(t => t.id)]).size : dead.size, pct = tot ? (tot - nDead) / tot * 100 : 0;
+    const msgV2 = p.tipe === 'cek1' ? `Tanaman mati ${fmt(nDead)} dari ${fmt(tot)} tertanam (${fmt(100 - pct, 2)}%). BA Penilaian Pekerjaan langsung diajukan ke Suptend; vendor menyulam semua tanaman mati, lalu inspeksi retensi 2 minggu setelah BA terbit.`
+      : pct >= G.STD.ambang ? `Hidup ${fmt(pct, 2)}% (≥ ${G.STD.ambang}%). BA Keberhasilan Penilaian Retensi langsung diajukan ke Suptend; vendor tetap menyulam tanaman mati.` : `Hidup ${fmt(pct, 2)}% (< ${G.STD.ambang}%). Vendor menyulam semua tanaman mati, lalu inspeksi retensi diulang 2 minggu setelah sulam selesai.`;
+    if (v2) { if (!(await confirmSheet(`Tutup sesi dengan ${fmt(nDead)} tanaman mati? ${msgV2}`, 'Tutup sesi'))) return; }
+    else  if (!(await confirmSheet(`Tutup sesi dengan ${dead.size} tanaman mati? Persen hidup ${fmt(pct, 2)}%. ${pct >= G.STD.ambang ? (p.vendor === 'exdas' ? (p.tipe === 'cek1' ? 'Vendor menyulam semua tag GL, lalu GL mengajukan BA Keberhasilan Penilaian.' : 'Vendor menyulam semua tag GL, lalu ExDAS mengajukan BA Keberhasilan Penilaian Retensi.') : 'Vendor wajib menyulam semua tag GL, lalu BA menunggu persetujuan Suptend.') : 'Di bawah 90%: vendor menyulam tag GL, lalu GL verifikasi ulang.'}`, 'Tutup sesi'))) return;
     try {
       await saveTrack({ selesai_at: new Date().toISOString() });
       const sesiList = S.sesi.filter(x => x.periode_id === p.id);
       const sen = L.sensus(p, b, sesiList);
       await upd('sesi', { id: s.id }, { pct: sen.pct, hasil: { rows: sen.rows, aktual: sen.aktual } });
       const openGl = L.openGL(p).length;
-      const final = sen.pct >= G.STD.ambang;
+      const final = sen.pct >= G.STD.ambang, gl = { id: S.me.id, at: new Date().toISOString() };
+      if (v2) { // inspeksi 1 selalu terbit BA (tabel tanaman mati); retensi terbit BA KPR bila ≥ ambang, selain itu vendor sulam lalu inspeksi ulang
+        const ok = p.tipe === 'cek1' || final;
+        await upd('periode', { id: p.id }, { status: ok ? 'menunggu_persetujuan' : 'sulam_gl', pct: sen.pct, hasil: { ...(p.hasil || {}), final: ok, rows: sen.rows, sesi_id: s.id, gl, ...(ok ? { diajukan: gl } : {}) } });
+        try { localStorage.removeItem(LK); } catch (e) {}
+        if (trackUnsub) trackUnsub(); clearInterval(trackTimer);
+        toast(ok ? `Sesi ditutup. ${p.tipe === 'cek1' ? 'BA Penilaian Pekerjaan' : 'BA Keberhasilan Penilaian Retensi'} diajukan ke Suptend.` : `Sesi ditutup · hidup ${fmt(sen.pct, 2)}%. Vendor menyulam, lalu inspeksi ulang.`, 4000);
+        location.hash = '#blok/' + encodeURIComponent(b.id); return;
+      }
       await upd('periode', { id: p.id }, { status: openGl || !final ? 'sulam_gl' : p.vendor === 'exdas' ? 'ajukan_ba' : 'menunggu_persetujuan', pct: sen.pct, hasil: { final, rows: sen.rows, sesi_id: s.id, gl: { id: S.me.id, at: new Date().toISOString() } } });
       try { localStorage.removeItem(LK); } catch (e) {}
       if (trackUnsub) trackUnsub(); clearInterval(trackTimer);

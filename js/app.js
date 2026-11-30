@@ -166,7 +166,7 @@ export function tugasList() {
     if ((isRole('exdas') || isRole('bumdes') || isRole('owner')) && S.kirim.some(k => k.blok_id === b.id && k.status === 'dikirim')) { const ks = S.kirim.filter(k => k.blok_id === b.id && k.status === 'dikirim'); out.push({ b, p, t: `Terima kiriman bibit: ${ks.map(k => (S.jenisMap[k.jenis]?.nama || k.jenis) + ' ' + fmt(k.n)).join(', ')}`, k: 'warn', href: '#kirim' }); }
     if ((isRole('exdas') || isRole('bumdes') || isRole('owner')) && (S.kirim_mat || []).some(k => k.blok_id === b.id && k.status === 'dikirim')) { const ks = S.kirim_mat.filter(k => k.blok_id === b.id && k.status === 'dikirim'); out.push({ b, p, t: `Terima material: ${ks.map(k => k.barang + ' ' + fmt(k.n, 1)).join(', ')}`, k: 'warn', href: '#kirim' }); }
     if (isRole('owner') || isRole('admin')) {
-      if (p && ['siap_inspeksi', 'verifikasi'].includes(p.status)) { const lk = L.lockInfo(p); out.push({ b, p, t: (p.status === 'verifikasi' ? 'Verifikasi tag GL' : 'Inspeksi') + (lk ? ` · mulai ${tgl(lk.until)}` : ' · siap'), k: lk ? 'idle' : 'pend' }); }
+      if (p && (['siap_inspeksi', 'verifikasi'].includes(p.status) || (p.tipe === 'retensi' && p.hasil?.v2 && p.status === 'pelaksanaan'))) { const lk = L.lockInfo(p); out.push({ b, p, t: (p.status === 'verifikasi' ? 'Verifikasi tag GL' : p.tipe === 'retensi' ? 'Inspeksi retensi' : 'Inspeksi') + (lk ? ` · mulai ${tgl(lk.until)}` : ' · siap'), k: lk ? 'idle' : 'pend' }); }
       if (p && p.status === 'inspeksi') out.push({ b, p, t: 'Inspeksi sedang berjalan', k: 'pend' });
     }
     if (isRole('exdas') || isRole('bumdes')) {
@@ -174,9 +174,9 @@ export function tugasList() {
       if (isRole('exdas') && b.layer !== 'bastl') continue; // blok yang sudah diserahkan ke BUMDES: riwayat saja
       if (!p && b.layer === 'perawatan') { const ri = L.rotasiInfo(b); if (ri && ri.dleft <= 30) out.push({ b, p: null, t: `Rotasi perawatan jatuh tempo ${tgl(ri.next)}`, k: ri.dleft < 0 ? 'bad' : 'warn' }); continue; }
       if (!p) continue;
-      if (p.status === 'pelaksanaan') { const ret = L.retensiInfo(p); out.push({ b, p, t: p.tipe === 'cek1' ? `Penanaman berjalan · ${fmt(progresTanam(b)?.pct || 0, 0)}%` : p.tipe === 'retensi' ? (ret && ret.left > 0 ? `Retensi dimulai ${tgl(ret.until)}` : 'Retensi berjalan') : `Perawatan berjalan · ${fmt(L.progresRawat(p)?.pct || 0, 0)}%`, k: ret && ret.left > 0 ? 'idle' : 'pend' }); }
+      if (p.status === 'pelaksanaan') { const ret = L.retensiInfo(p); out.push({ b, p, t: p.tipe === 'cek1' ? `Penanaman berjalan · ${fmt(progresTanam(b)?.pct || 0, 0)}%` : p.tipe === 'retensi' ? (ret?.v2 ? `Sulam ${L.openBlok(b.id).length} tanaman mati · inspeksi retensi ${ret.left > 0 ? tgl(ret.until) : 'segera'}` : ret && ret.left > 0 ? `Retensi dimulai ${tgl(ret.until)}` : 'Retensi berjalan') : `Perawatan berjalan · ${fmt(L.progresRawat(p)?.pct || 0, 0)}%`, k: ret && ret.left > 0 ? 'idle' : 'pend' }); }
       if (p.status === 'ajukan_ba' && p.tipe === 'retensi' && isRole('exdas')) out.push({ b, p, t: 'Ajukan BA Keberhasilan Penilaian Retensi', k: 'warn' });
-      if (p.status === 'sulam_gl') out.push({ b, p, t: `Sulam ${L.openGL(p).length} tag GL`, k: 'bad' });
+      if (p.status === 'sulam_gl') out.push({ b, p, t: p.hasil?.v2 ? `Sulam ${L.openBlok(b.id).length} tanaman mati` : `Sulam ${L.openGL(p).length} tag GL`, k: 'bad' });
     }
   }
   // tugas blok perawatan: yang paling lama tidak dirawat di atas (urutan tugas lain tetap)
@@ -348,6 +348,9 @@ function renderBlok(id) {
       if (p.tipe === 'cek1') {
         const tot = Object.values(stok).reduce((a, x) => a + x, 0), mjalan = (S.kirim_mat || []).filter(k => k.blok_id === b.id && k.status === 'dikirim').length;
         act += `<div class="card stack"><h2>Penanaman ExDAS</h2>${(pr => pr ? progBar(pr) : '')(progresTanam(b))}<p class="small" style="margin:0">Bibit diterima di lapangan (blok ini): <b>${fmt(tot)}</b>${dk.length ? ` · ${fmt(dk.reduce((a, k) => a + k.n, 0))} dalam pengiriman` : ''}.</p><button class="btn block" id="vLapor" ${tot > 0 && !dk.length && !mjalan && p.kirim_selesai ? '' : 'disabled'}>Penanaman selesai · buat BA Penyelesaian Pekerjaan</button><p class="note" style="margin:0">Isi jumlah tertanam, unggah 4 foto (pengajiran, pupuk kandang di lubang tanam, penanaman, penaburan LCC), lalu kirim BA PP ke Suptend. Peta blok terlampir otomatis.</p>${dk.length || mjalan ? `<p class="note">Terima dulu semua kiriman ${dk.length && mjalan ? 'bibit dan bahan' : dk.length ? 'bibit' : 'bahan'}.</p>` : !tot ? '<p class="note">Menunggu bibit dari nursery.</p>' : !p.kirim_selesai ? '<p class="note"><b>Menunggu GL Nursery</b> menyatakan semua bibit dan bahan sudah terkirim ke blok ini.</p>' : ''}</div>`;
+      } else if (p.tipe === 'retensi' && p.hasil?.v2) {
+        const ret = L.retensiInfo(p), ob = L.openBlok(b.id);
+        act += `<div class="card stack"><h2>Retensi ExDAS · sulam tanaman mati</h2><p class="small" style="margin:0">Sulam semua tanaman mati hasil penilaian pekerjaan, lalu scan tag yang sama. Belum disulam: <b>${ob.length}</b>.</p><div class="alert ${ret.left > 0 ? '' : 'warn'}">Inspeksi retensi GL ${ret.left > 0 ? `mulai <b>${tgl(ret.until)}</b> (${ret.left} hari lagi)` : '<b>sudah bisa dilakukan</b>'}. Tanaman mati yang belum disulam saat inspeksi tetap dihitung mati.</div><a class="btn ghost block" href="#scan">Scan sulam</a></div>`;
       } else if (L.retensiInfo(p)?.left > 0) {
         const ret = L.retensiInfo(p);
         act += `<div class="card stack"><h2>Retensi ExDAS</h2><div class="alert">Retensi dimulai <b>${tgl(ret.until)}</b> (${ret.left} hari lagi), 3 bulan setelah BA Keberhasilan Penilaian. Setelah itu ExDAS merawat, memasang tag pada tanaman mati, menyulam, lalu menyatakan retensi selesai.</div></div>`;
@@ -363,14 +366,17 @@ function renderBlok(id) {
     if (p && p.status === 'ajukan_ba' && p.tipe === 'retensi') {
       act += `<div class="card stack"><h2>Ajukan BA Keberhasilan Penilaian Retensi</h2><p class="small" style="margin:0">Hasil inspeksi retensi ${fmt(p.pct, 2)}% (≥ 90%) dan semua tag GL sudah disulam.</p><button class="btn block" id="vAjukan" ${isRole('exdas') || isRole('admin') ? '' : 'disabled'}>Ajukan BA KPR ke Suptend</button></div>`;
     }
-    if (p && p.status === 'sulam_gl') {
+    if (p && p.status === 'sulam_gl' && p.hasil?.v2) {
+      const og = L.openBlok(b.id), sudahBA = !!p.hasil?.ba_id;
+      act += `<div class="card stack"><h2>Sulam tanaman mati (${og.length})</h2><p class="small" style="margin:0">${sudahBA ? 'BA Keberhasilan Penilaian Retensi sudah terbit. Selesaikan sulam semua tanaman mati; setelah dikonfirmasi, termin pembayaran 25% siap ditagih dan blok diserahkan ke perawatan.' : `Hasil inspeksi retensi ${fmt(p.pct, 2)}% (di bawah ${G.STD.ambang}%). Sulam semua tanaman mati; inspeksi retensi diulang 2 minggu setelah sulam dikonfirmasi selesai.`}</p><a class="btn ghost block" href="#scan">Scan sulam</a><button class="btn block" id="vSulamDone" ${og.length ? 'disabled' : ''}>Konfirmasi sulam selesai</button>${og.length ? '<p class="note">Terkunci: masih ada tanaman mati yang belum disulam.</p>' : ''}</div>`;
+    } else if (p && p.status === 'sulam_gl') {
       const og = L.openGL(p);
       act += `<div class="card stack"><h2>Sulam tag GL (${og.length})</h2><p class="small" style="margin:0">Semua tag GL wajib disulam lalu discan. ${!p.hasil?.final ? 'Setelah semua selesai, GL melakukan verifikasi.' : p.tipe === 'cek1' ? 'Setelah semua selesai, GL mengajukan BA Keberhasilan Penilaian.' : p.tipe === 'retensi' ? 'Setelah semua selesai, ExDAS mengajukan BA Keberhasilan Penilaian Retensi.' : 'Setelah semua selesai, BA menunggu persetujuan Suptend.'}</p><a class="btn ghost block" href="#scan">Scan sulam</a><button class="btn block" id="vSulamDone" ${og.length ? 'disabled' : ''}>${p.hasil?.final && p.tipe === 'retensi' ? 'Sulam selesai · ajukan BA KPR' : 'Konfirmasi sulam selesai'}</button>${og.length ? `<p class="note">Terkunci: ${og.length} tag GL belum disulam (${og.map(t => esc(t.id.slice(-6))).join(', ')}). Tombol aktif setelah semua tag discan sulam.</p>` : ''}</div>`;
     }
   }
   // --- GL owner ---
   if ((isRole('owner') || isRole('admin')) && p) {
-    if (['siap_inspeksi', 'verifikasi'].includes(p.status)) {
+    if (['siap_inspeksi', 'verifikasi'].includes(p.status) || (p.tipe === 'retensi' && p.hasil?.v2 && p.status === 'pelaksanaan')) {
       const lk = L.lockInfo(p);
       act += `<div class="card stack"><h2>${p.status === 'verifikasi' ? 'Verifikasi tag GL' : 'Inspeksi ' + G.TIPE_LBL[p.tipe].toLowerCase()}</h2>${lk ? `<div class="alert warn">${esc(lk.why)}${lk.until ? ` Bisa dimulai ${tgl(lk.until)}.` : ''}</div>` : '<p class="small" style="margin:0">Sapu seluruh jalur. Jejak GPS direkam otomatis. Wajib 4 foto kegiatan.</p>'}<button class="btn block" id="gStart" ${lk ? 'disabled' : ''}>Mulai ${p.status === 'verifikasi' ? 'verifikasi' : 'inspeksi'}</button></div>`;
     }
@@ -378,6 +384,7 @@ function renderBlok(id) {
     if (p.status === 'inspeksi') { const s = S.sesi.find(x => x.periode_id === p.id && !x.selesai_at); act += `<div class="card stack"><h2>Sesi berjalan</h2><p class="small" style="margin:0">Oleh ${esc(nm(s?.oleh))} sejak ${tgl(s?.mulai_at)} ${jam(s?.mulai_at)}.</p><a class="btn block" href="#sesi/${s?.id}">Lanjutkan sesi</a></div>`; }
   }
   act += ksBlokCard(p);
+  { const tm = terminInfo(b); if (tm && !isRole('bumdes', 'nursery', 'crew')) act += `<div class="card stack"><h2>Termin pembayaran ExDAS</h2>${tm.map(x => `<div class="sec"><div class="row between"><b>Termin ${x.ke} · ${x.persen}%</b><span class="pill ${x.ba?.tagih ? 's-pend' : x.siap ? 's-ok' : 's-idle'}">${x.ba?.tagih ? 'Sudah ditagih' : x.siap ? 'Siap ditagih' : 'Belum'}</span></div><p class="small" style="margin:2px 0 0">${x.ket}${x.ba?.tagih ? `<br>Ditagih ${tgl(x.ba.tagih.at)} oleh ${esc(nm(x.ba.tagih.oleh))}${x.ba.tagih.ket ? ' · ' + esc(x.ba.tagih.ket) : ''}` : ''}</p>${x.siap && !x.ba?.tagih && isRole('admin', 'spv', 'suptend', 'admrek') ? `<button class="btn ghost sm" data-tagih="${x.ba.id}" data-ke="${x.ke}" style="margin-top:6px">Tandai sudah ditagih</button>` : ''}</div>`).join('')}</div>`; }
   // analisa penyelesaian penanaman + tombol batal (SPV / Suptend / admin) selama belum diinspeksi
   if (p && p.tipe === 'cek1' && ['pp_diajukan', 'siap_inspeksi'].includes(p.status) && isRole('admin', 'spv', 'suptend', 'owner')) {
     const an = analisaTanam(b, p, n), bisa = isRole('admin', 'spv', 'suptend') && !S.sesi.some(s => s.periode_id === p.id);
@@ -389,7 +396,8 @@ function renderBlok(id) {
     act += `<div class="card stack"><h2>BA Penyelesaian Pekerjaan diajukan</h2><p class="small" style="margin:0">Dikirim ${tgl(p.pp?.diajukan_at)} ${jam(p.pp?.diajukan_at)}. Menunggu persetujuan Suptend. Setelah disetujui, GL owner menginspeksi penanaman 2 minggu kemudian.</p>${ppFotos(p)}${isRole('suptend') ? '<button class="btn block" id="aPP">Setujui BA Penyelesaian Pekerjaan</button>' : ''}</div>`;
   }
   if (isRole('suptend') && p && p.status === 'menunggu_persetujuan') {
-    act += `<div class="card stack"><h2>Persetujuan Suptend</h2><p class="small" style="margin:0">Hasil ${fmt(p.pct, 2)}% (≥ 90%). Semua tag GL sudah disulam vendor.${p.hasil?.diajukan ? ` Diajukan ${esc(nm(p.hasil.diajukan.id))} ${tgl(p.hasil.diajukan.at)}.` : ''}</p><button class="btn block" id="aOk">Setujui dan terbitkan BA (tanda tangan elektronik)</button></div>`;
+    const v2 = p.vendor === 'exdas' && (p.tipe === 'cek1' || p.hasil?.v2), rw = p.hasil?.rows?.[2];
+    act += `<div class="card stack"><h2>Persetujuan Suptend${v2 ? ' · ' + (p.tipe === 'cek1' ? 'BA Penilaian Pekerjaan' : 'BA Keberhasilan Penilaian Retensi') : ''}</h2><p class="small" style="margin:0">${v2 ? `Tertanam ${fmt(rw?.r)} · mati <b>${fmt(rw?.m)}</b> (${fmt(rw?.r ? rw.m / rw.r * 100 : 0, 1)}%) · hidup ${fmt(p.pct, 2)}%. ${p.tipe === 'cek1' ? 'Setelah terbit, termin 75% siap ditagih dan vendor menyulam semua tanaman mati.' : 'Vendor tetap menyulam tanaman mati; termin 25% setelah sulam selesai.'}` : `Hasil ${fmt(p.pct, 2)}% (≥ 90%). Semua tag GL sudah disulam vendor.`}${p.hasil?.diajukan ? ` Diajukan ${esc(nm(p.hasil.diajukan.id))} ${tgl(p.hasil.diajukan.at)}.` : ''}</p><button class="btn block" id="aOk">Setujui dan terbitkan BA (tanda tangan elektronik)</button></div>`;
   }
   // --- admin input data lama perawatan ---
   if ((isRole('admin') || isRole('spv')) && b.layer === 'perawatan') {
@@ -441,6 +449,11 @@ function renderBlok(id) {
   on('#vDone', async () => { if (!(await confirmSheet(`Nyatakan ${p.tipe === 'retensi' ? 'retensi' : 'perawatan'} di ${esc(G.blokName(b))} selesai? GL akan menerima tugas inspeksi 7 hari setelah sulam terakhir.`))) return; await upd('periode', { id: p.id }, { status: 'siap_inspeksi' }); toast('Dilaporkan selesai. Tugas inspeksi masuk ke GL.'); route(); });
   const diajukan = () => ({ ...(p.hasil || {}), diajukan: { id: S.me.id, at: new Date().toISOString() } });
   on('#vSulamDone', async () => {
+    if (p.hasil?.v2 && p.tipe === 'retensi') {
+      if (p.hasil?.ba_id) { await upd('periode', { id: p.id }, { status: 'selesai' }); await upd('blok', { id: b.id }, { tgl_tanam: G.today(), layer: 'perawatan', asal_bastl: true }); toast('Sulam selesai. Termin 25% siap ditagih; blok diserahkan ke perawatan.', 3500); }
+      else { await upd('periode', { id: p.id }, { status: 'siap_inspeksi' }); toast('Sulam selesai. Inspeksi retensi ulang 2 minggu lagi.', 3500); }
+      return route();
+    }
     const next = !p.hasil?.final ? 'verifikasi' : p.vendor === 'exdas' && p.tipe === 'cek1' ? 'ajukan_ba' : 'menunggu_persetujuan';
     await upd('periode', { id: p.id }, next === 'menunggu_persetujuan' && p.tipe === 'retensi' ? { status: next, hasil: diajukan() } : { status: next });
     toast(next === 'verifikasi' ? 'Sulam selesai. GL akan memverifikasi tag GL.' : next === 'ajukan_ba' ? 'Sulam selesai. GL tinggal mengajukan BA Keberhasilan Penilaian.' : p.tipe === 'retensi' ? 'BA KPR diajukan ke Suptend.' : 'Sulam selesai. Menunggu persetujuan Suptend.'); route();
@@ -449,6 +462,9 @@ function renderBlok(id) {
   on('#gAjukan', async () => { await upd('periode', { id: p.id }, { status: 'menunggu_persetujuan', hasil: diajukan() }); toast('BA KP diajukan ke Suptend.'); route(); });
   on('#aPP', async () => { await approvePP(p); route(); });
   on('#aBatal', async () => batalSelesai(b, p));
+  $$('[data-tagih]').forEach(bt => bt.addEventListener('click', () => sheet(`<form class="stack" id="tgf"><h2>Termin ${bt.dataset.ke} sudah ditagih</h2><label class="f" for="tgK">No. invoice / keterangan <small>opsional</small><input id="tgK"></label><div class="grid2"><button type="button" class="btn ghost" data-close>Batal</button><button class="btn" type="submit">Simpan</button></div></form>`, (box, close) => {
+    box.querySelector('#tgf').addEventListener('submit', async e => { e.preventDefault(); try { await upd('ba', { id: bt.dataset.tagih }, { tagih: { at: new Date().toISOString(), oleh: S.me.id, ket: box.querySelector('#tgK').value.trim() || null } }, { offline: false }); close(); toast('Tercatat sudah ditagih.'); route(); } catch (x) { toast(x.net ? 'Butuh sinyal.' : x.message); } });
+  })));
   bindKS(route);
   $$('img[data-ppfoto]').forEach(async im => { try { im.src = await fileUrl('foto', im.dataset.ppfoto); } catch (e) {} });
   on('#gStart', async () => { const sid = uid(); await ins('sesi', { id: sid, periode_id: p.id, blok_id: id, tipe: p.status === 'verifikasi' ? 'verifikasi' : 'inspeksi', oleh: S.me.id }); await upd('periode', { id: p.id }, { status: 'inspeksi' }); location.hash = '#sesi/' + sid; });
@@ -461,6 +477,16 @@ export const tagColor = t => t.status === 'closed' ? '#2F8A57' : t.status === 'd
 export const tagItem = t => { const ev = L.events(t.id); const last = ev[ev.length - 1]; return `<a class="item" href="#" data-tag="${esc(t.id)}"><span class="tagid">${esc(t.id.slice(-6))}</span><div class="grow"><b>${t.status === 'mati' ? 'Mati' : t.status === 'disulam' ? 'Disulam' : 'Hidup, closed'} · ${t.sumber === 'gl' ? 'tag GL' : 'tag vendor'}</b><span>${esc(G.JALUR(t.jalur))} · ${esc(G.KONDLBL[t.kondisi] || '')}${t.low_acc ? ' · akurasi rendah' : ''} · ${last ? esc(S.jenisMap[last.jenis]?.nama || '') + ' ' + tgl(last.at) : ''}</span></div></a>`; };
 function nextHRP() { let mx = 0; S.blok.forEach(b => { const m = /^HRP-(\d+)/.exec(b.nama || ''); if (m) mx = Math.max(mx, +m[1]); }); return 'HRP-' + (mx + 1); }
 
+// termin pembayaran ExDAS (alur baru): 75% setelah BA Penilaian Pekerjaan, 25% setelah BA KPR dan sulam selesai
+export function terminInfo(b) {
+  const bas = S.ba.filter(a => a.blok_id === b.id && a.data?.v2 && !a.batal); if (!bas.length) return null;
+  const kp = bas.find(a => a.jenis === 'KP'), kpr = bas.find(a => a.jenis === 'KPR'), ret = kpr && S.periode.find(p => p.id === kpr.periode_id);
+  const lnk = a => `<a href="#ba/${a.id}">${esc(a.nomor)}</a>`;
+  return [
+    { ke: 1, persen: 75, ba: kp, siap: !!kp, ket: kp ? `BA Penilaian Pekerjaan ${lnk(kp)} · ${tgl(kp.created_at)}` : 'Setelah BA Penilaian Pekerjaan terbit.' },
+    { ke: 2, persen: 25, ba: kpr, siap: !!kpr && ret?.status === 'selesai', ket: !kpr ? 'Setelah BA Keberhasilan Penilaian Retensi terbit dan sulam selesai.' : ret?.status === 'selesai' ? `BA KPR ${lnk(kpr)} · sulam selesai ${tgl(ret.approved_at || kpr.created_at)}` : `BA KPR ${lnk(kpr)} terbit; menunggu vendor menyelesaikan sulam ${L.openBlok(b.id).length} tanaman mati.` }
+  ];
+}
 // bandingkan rencana kebutuhan bibit dengan yang dikirim, dikembalikan, dan dilaporkan tertanam di BA PP
 function analisaTanam(b, p, n) {
   const isF = k => S.jenisMap[k]?.tipe === 'pionir', ha = Number(b.ha) || 0, z = () => ({ f: 0, s: 0 });

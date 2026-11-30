@@ -101,6 +101,13 @@ export function makeLogic(S) {
   }
   function lockInfo(p) {
     if (!p) return { why: 'Belum ada pekerjaan vendor di blok ini.' };
+    // ExDAS alur baru: inspeksi retensi 2 minggu setelah BA Penilaian Pekerjaan (atau 2 minggu setelah sulam selesai bila inspeksi ulang)
+    if (p.tipe === 'retensi' && p.hasil?.v2) {
+      if (!['pelaksanaan', 'siap_inspeksi'].includes(p.status)) return { why: 'Status: ' + STATUS_LBL[p.status] + '.' };
+      const ulang = S.sesi.some(s => s.periode_id === p.id && s.selesai_at), base = ulang ? (p.vendor_selesai_at || p.mulai_at) : p.mulai_at;
+      const until = addDays(tglWIB(base), 14); if (today() < until) return { why: ulang ? `Sulam hasil inspeksi retensi selesai ${tgl(base)}; inspeksi ulang 2 minggu setelahnya.` : `BA Penilaian Pekerjaan terbit ${tgl(base)}; inspeksi retensi 2 minggu setelahnya.`, until };
+      return null;
+    }
     if (!['siap_inspeksi', 'verifikasi'].includes(p.status)) return { why: 'Status: ' + STATUS_LBL[p.status] + '.' };
     // penanaman (Cek 1): inspeksi GL 14 hari setelah BA Penyelesaian Pekerjaan disetujui
     if (p.tipe === 'cek1') { const ok = p.pp?.approved_at || p.vendor_selesai_at; if (ok) { const until = addDays(tglWIB(ok), 14); if (today() < until) return { why: `BA Penyelesaian Pekerjaan disetujui ${tgl(ok)}; inspeksi penanaman dilakukan 2 minggu setelahnya.`, until }; } }
@@ -110,6 +117,7 @@ export function makeLogic(S) {
   }
   function retensiInfo(p) {
     if (!p || p.tipe !== 'retensi') return null;
+    if (p.hasil?.v2) { const until = addDays(tglWIB(p.mulai_at), 14); return { until, left: diffDays(until, today()), v2: true }; } // alur baru: inspeksi retensi 2 minggu setelah BA Penilaian Pekerjaan
     const c1 = selesai(p.blok_id, 'cek1').pop(); if (!c1) return null;
     const until = addMonths(tglWIB(c1.approved_at), 3); // retensi dimulai 3 bulan setelah BA KP
     return { until, left: diffDays(until, today()) };
@@ -144,6 +152,7 @@ export function makeLogic(S) {
   }
   // tag GL yang masih harus disulam vendor dalam periode ini
   const openGL = p => S.tag.filter(t => t.blok_id === p.blok_id && t.periode_id === p.id && t.sumber === 'gl' && t.status === 'mati');
+  const openBlok = bid => S.tag.filter(t => t.blok_id === bid && t.status === 'mati'); // semua titik mati yang belum disulam di blok
   const openVendor = p => S.tag.filter(t => t.blok_id === p.blok_id && t.periode_id === p.id && t.sumber === 'vendor' && t.status === 'mati');
   // permintaan sulam gabungan per blok x jenis mati
   function sulamDemand() {
@@ -214,6 +223,8 @@ export function makeLogic(S) {
     const latest = sesiList.filter(s => s.selesai_at).pop();
     let deadIds = new Set();
     if (latest) S.tag_event.filter(e => e.sesi_id === latest.id && e.tipe === 'mati').forEach(e => deadIds.add(e.tag_id));
+    // retensi ExDAS: tanaman mati hasil inspeksi sebelumnya yang belum disulam tetap dihitung mati
+    if (p.tipe === 'retensi' && p.hasil?.v2) S.tag.filter(t => t.blok_id === b.id && t.status === 'mati').forEach(t => deadIds.add(t.id));
     const dead = [...deadIds].map(id => S.tag.find(t => t.id === id)).filter(Boolean);
     const mp = dead.filter(t => t.jalur === 'pioneer').length, ms = dead.length - mp;
     const rows = [['Fast growing (FG)', rl.pio, mp], ['Sisipan', rl.sis, ms], ['Jumlah', rl.pio + rl.sis, mp + ms]].map(([n, r, m]) => ({ n, r, m, h: r - m, p: r ? (r - m) / r * 100 : 0 }));
@@ -228,7 +239,7 @@ export function makeLogic(S) {
       const b = S.blokMap[p.blok_id]; if (!b) return; const n = needs(b.ha); const want = [];
       if (p.tipe === 'cek1') want.push(['kohe', n.sakKohe], ['npk', n.npk], ['lcc', n.lcc]);
       else if (p.tipe === 'rotasi') want.push(['npk', n.npkRawat]);
-      else if (p.tipe === 'retensi' && !(retensiInfo(p)?.left > 0)) want.push(['npk', n.npk]);
+      else if (p.tipe === 'retensi' && !p.hasil?.v2 && !(retensiInfo(p)?.left > 0)) want.push(['npk', n.npk]);
       want.forEach(([kel, need]) => {
         const rows = (S.kirim_mat || []).filter(k => k.periode_id === p.id && k.kel === kel);
         const sent = rows.reduce((a, k) => a + Number(k.n) * unitK(S.barang.find(x => x.nama === k.barang)?.satuan, MAT[kel].sat), 0); // sisa yang kembali tidak membuka permintaan lagi
@@ -262,5 +273,5 @@ export function makeLogic(S) {
     if (p.status !== 'pelaksanaan') return { pct: 100, used: used + hari, need, hari: 0, selesai: true };
     return { pct: need ? Math.min(100, used / need * 100) : 0, used, need, hari };
   }
-  return { MAT, unitK, matDemand, tanamHarian, progresRawat, periodes, aktif, selesai, tags, events, deadAt, allowed, stokTampung, dalamKirim, realisasi, lastSulam, lockInfo, retensiInfo, rotasiInfo, blokStatus, openGL, openVendor, sulamDemand, tanamDemand, bed, lotsIn, fill, pinjamOf, tahapOf, realBST, pinjamBST, stage, readyStock, readyLots, bstInfo, suggestTargets, sensus };
+  return { openBlok, MAT, unitK, matDemand, tanamHarian, progresRawat, periodes, aktif, selesai, tags, events, deadAt, allowed, stokTampung, dalamKirim, realisasi, lastSulam, lockInfo, retensiInfo, rotasiInfo, blokStatus, openGL, openVendor, sulamDemand, tanamDemand, bed, lotsIn, fill, pinjamOf, tahapOf, realBST, pinjamBST, stage, readyStock, readyLots, bstInfo, suggestTargets, sensus };
 }

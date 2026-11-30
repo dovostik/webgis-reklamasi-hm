@@ -2,13 +2,24 @@
 import { SB } from './sb.js';
 import { S, L, ins, upd, $, $$, toast, confirmSheet, uid, nm, pickFile, fileUrl, notify } from './core.js';
 import * as G from './logic.js';
-import { isRole, seesBlok, seesBA, delegDari, delegKe } from './app.js';
+import { isRole, seesBlok, seesBA, delegDari, delegKe, terminInfo } from './app.js';
 import { bodySO } from './opname.js';
 import { SAT_URL, ORTHO, orthoUrl, SLOTS } from './offline.js';
 const { esc, fmt, tgl, jam } = G;
 
 const JUDUL = { PP: 'BERITA ACARA PENYELESAIAN PEKERJAAN', KP: 'BERITA ACARA KEBERHASILAN PENILAIAN', KPR: 'BERITA ACARA KEBERHASILAN PENILAIAN RETENSI', SO: 'BERITA ACARA STOCK OPNAME' };
 const KODE = { PP: 'PP', KP: 'KP', KPR: 'KPR', SO: 'SO' };
+// BA ExDAS alur baru: inspeksi 1 = BA Penilaian Pekerjaan (tabel tanaman mati), retensi = BA Keberhasilan Penilaian Retensi
+export const judul = a => a.jenis === 'KP' && a.data?.v2 ? 'BERITA ACARA PENILAIAN PEKERJAAN PENANAMAN' : JUDUL[a.jenis];
+// angka → kata (untuk tanggal BA)
+function terbilang(n) {
+  const s = ['', 'Satu', 'Dua', 'Tiga', 'Empat', 'Lima', 'Enam', 'Tujuh', 'Delapan', 'Sembilan', 'Sepuluh', 'Sebelas'];
+  if (n < 12) return s[n]; if (n < 20) return terbilang(n - 10) + ' Belas'; if (n < 100) return (terbilang(Math.floor(n / 10)) + ' Puluh ' + terbilang(n % 10)).trim();
+  if (n < 200) return ('Seratus ' + terbilang(n - 100)).trim(); if (n < 1000) return (terbilang(Math.floor(n / 100)) + ' Ratus ' + terbilang(n % 100)).trim();
+  if (n < 2000) return ('Seribu ' + terbilang(n - 1000)).trim(); return (terbilang(Math.floor(n / 1000)) + ' Ribu ' + terbilang(n % 1000)).trim();
+}
+const hariPanjang = s => { const d = G.toDate(s), dd = d.getUTCDate(), mm = d.getUTCMonth(), yy = d.getUTCFullYear();
+  return `${G.HARI[d.getUTCDay()]}, Tanggal ${terbilang(dd)} ${G.BLN_PANJANG[mm]} ${terbilang(yy)} (${String(dd).padStart(2, '0')}/${String(mm + 1).padStart(2, '0')}/${yy})`; };
 const byJab = re => S.profiles.find(p => p.aktif !== false && re.test(p.jabatan || ''));
 // penanda tangan: jika pemegang jabatan sedang job pending, kolomnya ditandatangani penerima dengan label "for"
 export const asSig = (p, jab) => { if (!p) return { id: null, nama: '……………………', jabatan: jab }; const d = delegDari(p.id), q = d && S.profMap[d.ke]; return q ? { id: q.id, nama: q.nama, jabatan: jab, for: { id: p.id, nama: p.nama } } : { id: p.id, nama: p.nama, jabatan: jab }; };
@@ -87,9 +98,11 @@ export async function approvePP(p) {
 }
 export async function approvePeriode(p) {
   const b = S.blokMap[p.blok_id];
+  const v2 = p.vendor === 'exdas' && (p.tipe === 'cek1' || p.hasil?.v2); // alur ExDAS baru: BA terbit dulu, sulam menyusul
   if (!p.hasil?.final) return toast('Hasil belum ≥ 90%. BA tidak bisa terbit.');
-  if (L.openGL(p).length) return toast('Masih ada tag GL yang belum disulam vendor.');
-  if (!(await confirmSheet(`Setujui hasil ${fmt(p.pct, 2)}% di ${esc(G.blokName(b))} dan terbitkan BA dengan tanda tangan elektronik? Foto inspeksi asli diarsipkan ringkas di BA lalu dihapus dari penyimpanan.`, 'Setujui & terbitkan'))) return;
+  if (!v2 && L.openGL(p).length) return toast('Masih ada tag GL yang belum disulam vendor.');
+  const mati = v2 ? (p.hasil?.rows?.[2]?.m ?? 0) : 0;
+  if (!(await confirmSheet(v2 ? `Setujui ${p.tipe === 'cek1' ? 'BA Penilaian Pekerjaan' : 'BA Keberhasilan Penilaian Retensi'} ${esc(G.blokName(b))}: ${fmt(mati)} tanaman mati, hidup ${fmt(p.pct, 2)}%? BA terbit dengan tanda tangan elektronik${p.tipe === 'cek1' ? ', lalu termin pembayaran 75% siap ditagih. Vendor menyulam semua tanaman mati; inspeksi retensi 2 minggu lagi.' : '. Vendor tetap menyulam tanaman mati; termin 25% siap ditagih setelah sulam selesai.'}` : `Setujui hasil ${fmt(p.pct, 2)}% di ${esc(G.blokName(b))} dan terbitkan BA dengan tanda tangan elektronik? Foto inspeksi asli diarsipkan ringkas di BA lalu dihapus dari penyimpanan.`, 'Setujui & terbitkan'))) return;
   { const dup = dupSigner(signers(p).ttd); if (dup) return toast(dup, 7000); }
   try {
     toast('Menerbitkan BA…', 8000);
@@ -98,14 +111,16 @@ export async function approvePeriode(p) {
     const sesiList = S.sesi.filter(s => s.periode_id === p.id && s.selesai_at);
     const items = sesiList.flatMap(s => (s.foto || []).map(path => { const ts = +(/-(\d{12,})\./.exec(path)?.[1] || 0); const near = (s.track || []).reduce((best, q) => !best || Math.abs(q[3] - ts) < Math.abs(best[3] - ts) ? q : best, null); return { path, label: 'Foto inspeksi', at: ts ? new Date(ts).toISOString() : null, lat: near?.[1], lon: near?.[0] }; }));
     const fotos = await archivePhotos(items);
-    const base = { ...baseData(p, b), ...signers(p), sesi: sesiList.map(s => s.id), foto: fotos.map(({ path, ...x }) => x) };
+    const base = { ...baseData(p, b), ...signers(p), sesi: sesiList.map(s => s.id), foto: fotos.map(({ path, ...x }) => x), ...(v2 ? { v2: true, termin: p.tipe === 'cek1' ? { ke: 1, persen: 75 } : { ke: 2, persen: 25 } } : {}) };
     const ids = await issue(p, b, jenis, base);
-    await upd('periode', { id: p.id }, { status: 'selesai' }, { offline: false });
+    // retensi ExDAS baru: bila masih ada tanaman mati, vendor menyulam dulu (status sulam_gl) sebelum pekerjaan ditutup
+    const sisa = v2 && p.tipe === 'retensi' ? L.openBlok(b.id).length : 0;
+    await upd('periode', { id: p.id }, sisa ? { status: 'sulam_gl', hasil: { ...(p.hasil || {}), ba_id: ids[0] } } : { status: 'selesai' }, { offline: false });
     const paths = items.map(x => x.path); if (paths.length) { await SB.remove('foto', paths).catch(() => {}); for (const s of sesiList) await upd('sesi', { id: s.id }, { foto: [] }, { offline: false }).catch(() => {}); }
-    if (p.tipe === 'cek1') await ins('periode', { id: uid(), blok_id: b.id, tipe: 'retensi', nomor: 1, vendor: 'exdas', status: 'pelaksanaan', mulai_at: new Date().toISOString() });
-    if (p.tipe === 'retensi') await upd('blok', { id: b.id }, { tgl_tanam: G.today(), layer: 'perawatan', asal_bastl: true }); // penanaman closed: blok diserahkan ke perawatan BUMDES
+    if (p.tipe === 'cek1') await ins('periode', { id: uid(), blok_id: b.id, tipe: 'retensi', nomor: 1, vendor: 'exdas', status: 'pelaksanaan', mulai_at: new Date().toISOString(), ...(v2 ? { hasil: { v2: true } } : {}) });
+    if (p.tipe === 'retensi' && !sisa) await upd('blok', { id: b.id }, { tgl_tanam: G.today(), layer: 'perawatan', asal_bastl: true }); // penanaman closed: blok diserahkan ke perawatan BUMDES
     if (p.tipe === 'rotasi') await upd('blok', { id: b.id }, { tgl_rotasi_terakhir: G.today() });
-    toast(`BA terbit: ${jenis.join(' + ')}.`);
+    toast(`BA terbit: ${jenis.join(' + ')}.${v2 ? p.tipe === 'cek1' ? ' Termin 75% siap ditagih.' : sisa ? ` Vendor menyulam ${sisa} tanaman mati, lalu termin 25% siap ditagih.` : ' Termin 25% siap ditagih.' : ''}`);
     location.hash = '#ba/' + ids[0];
   } catch (e) { toast(e.message, 5000); }
 }
@@ -117,6 +132,7 @@ export function renderBAList(shell) {
   shell('Berita acara', null, `<div class="stack">
     ${wait.length ? `<div class="card stack"><h2>Menunggu persetujuan Suptend (${wait.length})</h2><div class="list">${wait.map(p => `<a class="item" href="#blok/${encodeURIComponent(p.blok_id)}"><div class="grow"><b>${esc(G.blokName(S.blokMap[p.blok_id]))} · ${p.status === 'pp_diajukan' ? 'BA Penyelesaian Pekerjaan' : G.TIPE_LBL[p.tipe]}</b><span>${p.status === 'pp_diajukan' ? 'Diajukan ExDAS ' + tgl(p.pp?.diajukan_at) : `Hasil ${fmt(p.pct, 2)}% ${p.hasil?.final ? '· siap disetujui' : ''}`}</span></div>${isRole('suptend') ? '<span class="pill s-warn">Setujui</span>' : ''}</a>`).join('')}</div></div>` : ''}
     ${(S.opname || []).filter(o => o.status === 'selesai').map(o => `<div class="card stack"><h2>BA Stock Opname menunggu persetujuan</h2><a class="item" href="#nursery"><div class="grow"><b>Stock opname bibit nursery</b><span>Selesai ${tgl(o.selesai_at)}</span></div>${isRole('suptend') ? '<span class="pill s-warn">Setujui</span>' : ''}</a></div>`).join('')}
+    ${(() => { if (isRole('bumdes', 'nursery', 'crew')) return ''; const rows = S.blok.filter(b => seesBlok(b)).flatMap(b => (terminInfo(b) || []).filter(x => x.siap && !x.ba?.tagih).map(x => ({ b, x }))); return rows.length ? `<div class="card stack"><h2>Termin ExDAS siap ditagih (${rows.length})</h2><div class="list">${rows.map(({ b, x }) => `<a class="item" href="#blok/${encodeURIComponent(b.id)}"><div class="grow"><b>${esc(G.blokName(b))} · Termin ${x.ke} (${x.persen}%)</b><span>${fmt(b.ha, 2)} Ha</span></div><span class="pill s-ok">Siap</span></a>`).join('')}</div></div>` : ''; })()}
     <div class="card stack"><h2>Arsip BA (${list.length})</h2>${list.length ? `<div class="list">${list.map(a => `<a class="item" href="#ba/${a.id}"><div class="grow"><b>BA ${esc(a.jenis)} · ${esc(a.data?.blok?.nama || '')}${a.batal ? ' <span class="pill s-bad">Dibatalkan</span>' : ''}</b><span class="mono">${esc(a.nomor)}</span><span>${tgl(a.created_at)}</span></div><span class="pill ${a.data?.esign || a.confirmed_at ? 's-ok' : a.scan_path ? 's-pend' : 's-idle'}">${a.data?.esign ? 'Final · TTE' : a.confirmed_at ? 'Final' : a.scan_path ? 'Scan diunggah' : 'Perlu ttd'}</span></a>`).join('')}</div>` : '<p class="muted small" style="margin:0">Belum ada BA. BA terbit setelah hasil ≥ 90%, semua tag GL disulam, dan disetujui owner.</p>'}</div></div>`);
 }
 
@@ -124,7 +140,7 @@ export function renderBAList(shell) {
 const kop = () => `<div class="kop"><img src="img/logo.svg" alt="PT Hamparan Mulya"><small>PT HAMPARAN MULYA · Site Muara Teweh<br>Departemen Reklamasi</small></div>`;
 let CUR = null; // BA yang sedang ditampilkan (untuk QR tanda tangan)
 const vUrl = (id, k) => new URL(`v.html?b=${id}&s=${k}`, location.href).href;
-const ttdBox = (cols, items) => `<div class="ttd" style="grid-template-columns:repeat(${cols},1fr)">${items.map(([lbl, s]) => { const k = CUR?.data?.esign && s.at ? Object.keys(CUR.data.ttd || {}).find(x => CUR.data.ttd[x] === s) : null; return `<div>${lbl}<br>${s.for ? 'for ' : ''}${esc(s.jabatan)}${k ? `<div class="sigqr" data-qr="${esc(vUrl(CUR.id, k))}" title="Scan untuk verifikasi"></div><em class="esign q">Ditandatangani elektronik<br>${tgl(s.at)} ${jam(s.at)} WIB</em>` : s.at ? `<em class="esign">✓ Ditandatangani elektronik<br>${tgl(s.at)} ${jam(s.at)} WIB</em>` : ''}<span${s.at ? ' class="es"' : ''}>${esc(s.nama)}</span></div>`; }).join('')}</div>`;
+const ttdBox = (cols, items) => `<div class="ttd" style="grid-template-columns:repeat(${cols},1fr)">${items.map(([lbl, s]) => { const k = CUR?.data?.esign && s.at ? Object.keys(CUR.data.ttd || {}).find(x => CUR.data.ttd[x] === s) : null; return `<div>${lbl ? lbl + '<br>' : ''}${s.for ? 'for ' : ''}${esc(s.jabatan)}${k ? `<div class="sigqr" data-qr="${esc(vUrl(CUR.id, k))}" title="Scan untuk verifikasi"></div><em class="esign q">Ditandatangani elektronik<br>${tgl(s.at)} ${jam(s.at)} WIB</em>` : s.at ? `<em class="esign">✓ Ditandatangani elektronik<br>${tgl(s.at)} ${jam(s.at)} WIB</em>` : ''}<span${s.at ? ' class="es"' : ''}>${esc(s.nama)}</span></div>`; }).join('')}</div>`;
 function sensusTbl(rows) {
   return `<table class="g"><thead><tr><th rowspan="2">Jalur</th><th colspan="3">Jumlah tanaman (pohon)</th><th rowspan="2">Keberhasilan</th></tr><tr><th>Realisasi</th><th>Mati</th><th>Hidup</th></tr></thead><tbody>${rows.map(r => `<tr${r.n === 'Jumlah' ? ' style="font-weight:700"' : ''}><td>${esc(r.n)}</td><td style="text-align:right">${fmt(r.r)}</td><td style="text-align:right">${fmt(r.m)}</td><td style="text-align:right">${fmt(r.h)}</td><td style="text-align:right">${fmt(r.p, 2)}%</td></tr>`).join('')}</tbody></table>`;
 }
@@ -151,7 +167,22 @@ function bodyPP(a) {
     ${Object.keys(d.sulam || {}).length ? `<p style="margin-bottom:4px">Rincian sulam per jenis:</p><table class="g"><thead><tr><th>Jenis</th><th>Jumlah</th></tr></thead><tbody>${Object.entries(d.sulam).map(([k, v]) => `<tr><td>${esc(S.jenisMap[k]?.nama || k)}</td><td style="text-align:right">${fmt(v)}</td></tr>`).join('')}</tbody></table>` : ''}
     <p>Demikian berita acara ini dibuat untuk dipergunakan sebagaimana mestinya.</p>${ttdBox(2, [['Dibuat oleh,', d.ttd.dibuat], ['Pelaksana,', d.ttd.vendor]])}${ttdBox(2, [['Mengetahui,', d.ttd.rs], ['Mengetahui,', d.ttd.ktt]])}`;
 }
+function bodyKPv2(a) {
+  const d = a.data, ret = a.jenis === 'KPR', r = d.rows?.[2] || { r: 0, m: 0, h: 0, p: 0 }, tglTxt = (() => { const x = G.toDate(d.tanggal); return `${x.getUTCDate()} ${G.BLN_PANJANG[x.getUTCMonth()]} ${x.getUTCFullYear()}`; })();
+  const td = 'style="text-align:center"';
+  const tbl = ret
+    ? `<table class="g" style="margin:6px auto 0;min-width:70%"><thead><tr><th>No</th><th>Jumlah Tanaman</th><th>Hidup</th><th>Mati</th><th>Persentase Hidup</th></tr></thead><tbody><tr><td ${td}>1</td><td ${td}>${fmt(r.r)}</td><td ${td}>${fmt(r.h)}</td><td ${td}>${fmt(r.m)}</td><td ${td}>${fmt(r.p, 1)}%</td></tr></tbody></table>`
+    : `<table class="g" style="margin:6px auto 0;min-width:70%"><thead><tr><th>No</th><th>Jumlah Tanaman Tertanam</th><th>Tanaman Mati</th><th>Persentase Mati</th></tr></thead><tbody><tr><td ${td}>1</td><td ${td}>${fmt(r.r)}</td><td ${td}>${fmt(r.m)}</td><td ${td}>${fmt(r.r ? r.m / r.r * 100 : 0, 1)}%</td></tr></tbody></table>`;
+  const id = `<table class="id"><tr><td>Blok</td><td>: ${esc(d.blok.nama)}</td></tr><tr><td>Luas</td><td>: ${fmt(d.blok.ha, 2)} Ha</td></tr>${d.blok.kode_bastl ? `<tr><td>Kode BASTL</td><td>: ${esc(d.blok.kode_bastl)}</td></tr>` : ''}<tr><td>Hasil Penilaian</td><td>:</td></tr></table>`;
+  const intro = ret ? `telah dilakukan penilaian retensi hasil pekerjaan Penanaman di Area Reklamasi PT. Hamparan Mulya dengan hasil sebagai berikut:`
+    : `telah dilakukan penilaian pekerjaan Penanaman di Area Reklamasi PT. Hamparan Mulya, 2 (dua) minggu setelah Berita Acara Penyelesaian Pekerjaan, dengan metode sensus (penyapuan seluruh jalur dan pencatatan seluruh tanaman mati), dengan hasil sebagai berikut:`;
+  const after = ret ? '' : `<p>Seluruh tanaman mati hasil penilaian ini wajib disulam oleh pelaksana. Penilaian retensi dilakukan 2 (dua) minggu setelah berita acara ini dengan metode yang sama.</p>`;
+  return `<p style="text-indent:40px;text-align:justify">Pada hari ini ${hariPanjang(d.tanggal)} ${intro}</p>${id}${tbl}${after}
+    <p style="text-indent:40px;text-align:justify">Demikian Berita Acara ini dibuat dengan sebenar-benarnya, agar dapat dipergunakan sebagaimana mestinya.</p><p>Muara Teweh, ${tglTxt}</p>
+    ${ttdBox(2, [['Dibuat oleh,', d.ttd.dibuat], ['Pelaksana', d.ttd.vendor]])}<p style="text-align:center;font-weight:700;margin:10px 0 0">Mengetahui,</p>${ttdBox(2, [['', d.ttd.rs], ['', d.ttd.ktt]])}`;
+}
 function bodyKP(a) {
+  if (a.data?.v2) return bodyKPv2(a);
   const d = a.data; const ret = a.jenis === 'KPR';
   const ttdTop = d.periode.vendor === 'bumdes' ? ttdBox(3, [['Dibuat oleh,', d.ttd.dibuat], ['Disetujui,', d.ttd.vendor], ['Diperiksa,', d.ttd.gl]]) : ttdBox(2, [['Dibuat oleh,', d.ttd.dibuat], ['Disetujui,', d.ttd.vendor]]);
   return `<p>Pada hari ini ${hariTgl(d.tanggal)}, telah dilakukan penilaian keberhasilan tanaman${ret ? ' masa retensi' : ''} dengan metode sensus (penyapuan seluruh jalur, pencatatan tanaman mati) pada:</p>${idTbl(d)}
@@ -222,7 +253,7 @@ function lampiran(a) {
     <p style="margin:10px 0 4px"><b>2. Rekap tanaman mati per jenis</b></p><table class="g"><thead><tr><th>Jenis mati</th><th>Titik</th></tr></thead><tbody>${Object.entries(dead).map(([k, v]) => `<tr><td>${esc(S.jenisMap[k]?.nama || k)}</td><td style="text-align:right">${v}</td></tr>`).join('') || '<tr><td colspan="2">Tidak ada</td></tr>'}</tbody></table>
     ${Object.keys(d.sulam || {}).length ? `<p style="margin:10px 0 4px"><b>Jenis bibit penyulaman</b></p><table class="g"><tbody>${Object.entries(d.sulam).map(([k, v]) => `<tr><td>${esc(S.jenisMap[k]?.nama || k)}</td><td style="text-align:right">${v}</td></tr>`).join('')}</tbody></table>` : ''}
     <p style="margin:10px 0 4px"><b>3. Daftar titik</b></p><table class="g"><thead><tr><th>Tag</th><th>Sumber</th><th>Jalur</th><th>Kondisi</th><th>Koordinat</th><th>Status</th></tr></thead><tbody>${tags.map(t => `<tr><td>${esc(t.id)}</td><td>${t.sumber === 'gl' ? 'GL' : 'Vendor'}</td><td>${esc(G.JALUR(t.jalur))}</td><td>${esc(G.KONDLBL[t.kondisi] || '')}</td><td>${(+t.lat).toFixed(6)}, ${(+t.lon).toFixed(6)}</td><td>${esc(t.status)}</td></tr>`).join('') || '<tr><td colspan="6">Tidak ada</td></tr>'}</tbody></table>
-    <p style="margin:10px 0 4px"><b>4. Foto kegiatan inspeksi</b></p>${d.foto ? fotoGrid(d.foto) : a.confirmed_at && a.scan_path ? '<p class="small">Foto asli telah dihapus setelah scan BA dikonfirmasi; arsip foto ada di scan BA.</p>' : fotoGrid(fotos.map(f => { const ts = +(/-(\d{12,})\./.exec(f.path)?.[1] || 0); return { path: f.path, label: 'Foto inspeksi', at: ts ? new Date(ts).toISOString() : null }; }))}
+    <p style="margin:10px 0 4px"><b>4. ${d.v2 ? `Dokumentasi Kegiatan Penilaian${a.jenis === 'KPR' ? ' Retensi' : ' Pekerjaan'}` : 'Foto kegiatan inspeksi'}</b></p>${d.foto ? fotoGrid(d.foto) : a.confirmed_at && a.scan_path ? '<p class="small">Foto asli telah dihapus setelah scan BA dikonfirmasi; arsip foto ada di scan BA.</p>' : fotoGrid(fotos.map(f => { const ts = +(/-(\d{12,})\./.exec(f.path)?.[1] || 0); return { path: f.path, label: 'Foto inspeksi', at: ts ? new Date(ts).toISOString() : null }; }))}
     <div style="display:flex;gap:12px;align-items:center;margin-top:12px"><div id="baqr" data-qr="${esc(qrTxt)}"></div><p class="small" style="font-family:Arial;font-size:10px;margin:0">Kode verifikasi dokumen<br>${esc(a.nomor)}<br>ID ${esc(a.id)}</p></div></div>`;
 }
 export function renderBA(id, shell) {
@@ -239,7 +270,7 @@ export function renderBA(id, shell) {
       ${!d.esign && (admin || isRole('spv', 'admrek')) ? `<button class="btn ghost block" id="bScan">${a.scan_path ? 'Ganti' : 'Unggah'} scan BA bertanda tangan</button>` : ''}
       ${!d.esign && (admin || isRole('spv', 'admrek')) && a.scan_path && !a.confirmed_at ? `<button class="btn block" id="bConf">${kp ? 'Konfirmasi scan & hapus foto asli inspeksi' : 'Konfirmasi scan'}</button>` : ''}
       <p class="note">${d.esign ? `Ditandatangani secara elektronik oleh semua pihak, disetujui ${esc(nm(d.approver?.id))} ${tgl(d.approver?.at)} ${jam(d.approver?.at)} WIB. Keaslian dapat dicek lewat kode QR di lampiran.` : `Cetak, tanda tangan basah semua pihak, lalu unggah scan-nya.${kp ? ' Setelah admin konfirmasi, 4 foto inspeksi asli dihapus permanen.' : ''}`}</p></div>
-    <div class="doc">${kop()}<h4>${JUDUL[a.jenis]}</h4><p class="nomor">Nomor: ${esc(a.nomor)}</p>${a.jenis === 'SO' ? bodySO(a, ttdBox) : kp ? bodyKP(a) : bodyPP(a)}${d.esign && a.sidik ? `<p class="sidik">Sidik dokumen <b>${esc(a.sidik)}</b> · scan QR tanda tangan untuk memeriksa keaslian. Sidik di halaman verifikasi harus sama dengan yang tercetak di sini.</p>` : ''}</div>
+    <div class="doc">${kop()}<h4>${judul(a)}</h4><p class="nomor">Nomor: ${esc(a.nomor)}</p>${a.jenis === 'SO' ? bodySO(a, ttdBox) : kp ? bodyKP(a) : bodyPP(a)}${d.esign && a.sidik ? `<p class="sidik">Sidik dokumen <b>${esc(a.sidik)}</b> · scan QR tanda tangan untuk memeriksa keaslian. Sidik di halaman verifikasi harus sama dengan yang tercetak di sini.</p>` : ''}</div>
     ${a.jenis === 'SO' ? '' : kp ? lampiran(a) : d.foto ? lampiranPP(a) : ''}</div>`);
   $('#bPrint').addEventListener('click', () => window.print());
   $$('.sigqr').forEach(el => { if (window.QRCode) new window.QRCode(el, { text: el.dataset.qr, width: 160, height: 160, correctLevel: window.QRCode.CorrectLevel.M }); });

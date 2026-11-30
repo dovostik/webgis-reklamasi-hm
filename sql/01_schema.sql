@@ -924,3 +924,6 @@ begin
   update public.minta set status = 'terbuka' where id = (select id from public.minta where blok_id = p.blok_id and tipe = 'tanam' order by created_at desc limit 1);
   return h;
 end $$;
+
+-- termin pembayaran ExDAS: tanda sudah ditagih
+alter table public.ba add column if not exists tagih jsonb;
