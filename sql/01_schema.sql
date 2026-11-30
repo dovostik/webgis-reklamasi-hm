@@ -927,3 +927,8 @@ end $$;
 
 -- termin pembayaran ExDAS: tanda sudah ditagih
 alter table public.ba add column if not exists tagih jsonb;
+
+-- ===== Slip gaji ExDAS: daftar pekerja, harga per Ha, nama HRGA Supt. (disimpan di setting) =====
+insert into public.setting (k, v) values ('exdas_pekerja', '[]'), ('exdas_tarif', '6930000'), ('hrga_supt', '"M. Hazri"') on conflict (k) do nothing;
+drop policy if exists setting_u on public.setting;
+create policy setting_u on public.setting for update to authenticated using (public.has_role('admin','spv','suptend','admrek')) with check (public.has_role('admin','spv','suptend','admrek'));
