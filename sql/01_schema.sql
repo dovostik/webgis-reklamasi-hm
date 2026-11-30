@@ -938,3 +938,50 @@ insert into public.setting (k, v) values ('exdas_pengajiran', '{}') on conflict 
 
 -- harga vendor ExDAS baru: Rp 3.800.000/Ha (pengajiran tetap Rp 500.000/Ha)
 update public.setting set v = '3800000' where k = 'exdas_tarif';
+
+-- ===== Vendor: data diri crew ExDAS/BUMDES, pekerjaan khusus per blok, master harga (30 Nov 2026) =====
+create table if not exists public.crew_vendor (
+  id uuid primary key default gen_random_uuid(),
+  vendor text not null check (vendor in ('exdas','bumdes')),
+  nama text not null, jabatan text not null default 'Crew Reklamasi',
+  nik text, jk text check (jk in ('L','P')), tempat_lahir text, tgl_lahir date, alamat text, no_hp text,
+  bank text, no_rek text, tgl_masuk date, aktif boolean not null default true, ket text,
+  created_by uuid default auth.uid() references public.profiles(id), created_at timestamptz not null default now()
+);
+alter table public.crew_vendor enable row level security;
+drop policy if exists cv_r on public.crew_vendor; drop policy if exists cv_i on public.crew_vendor; drop policy if exists cv_u on public.crew_vendor; drop policy if exists cv_d on public.crew_vendor;
+create policy cv_r on public.crew_vendor for select to authenticated using (public.has_role('admin','spv','suptend','admrek') or public.my_role() = vendor);
+create policy cv_i on public.crew_vendor for insert to authenticated with check (public.has_role('admin','spv','suptend','admrek') or public.my_role() = vendor);
+create policy cv_u on public.crew_vendor for update to authenticated using (public.has_role('admin','spv','suptend','admrek') or public.my_role() = vendor);
+create policy cv_d on public.crew_vendor for delete to authenticated using (public.has_role('admin','spv','suptend','admrek'));
+grant select, insert, update, delete on public.crew_vendor to authenticated;
+
+create table if not exists public.pekerjaan_khusus (
+  id uuid primary key default gen_random_uuid(),
+  blok_id text not null references public.blok(id),
+  vendor text not null check (vendor in ('exdas','bumdes')),
+  kode text not null, nama text not null, satuan text not null default 'Ha',
+  volume numeric not null check (volume > 0), harga numeric not null check (harga >= 0),
+  pola text not null default 'tambahan' check (pola in ('tambahan','potong')),
+  tanggal date not null default current_date, ket text, tagih jsonb, batal boolean not null default false,
+  created_by uuid default auth.uid() references public.profiles(id), created_at timestamptz not null default now()
+);
+alter table public.pekerjaan_khusus enable row level security;
+drop policy if exists pk_r on public.pekerjaan_khusus; drop policy if exists pk_i on public.pekerjaan_khusus; drop policy if exists pk_u on public.pekerjaan_khusus;
+create policy pk_r on public.pekerjaan_khusus for select to authenticated using (public.can_see_blok(blok_id) and (public.my_role() not in ('exdas','bumdes') or public.my_role() = vendor));
+create policy pk_i on public.pekerjaan_khusus for insert to authenticated with check (public.has_role('admin','spv','suptend','admrek'));
+create policy pk_u on public.pekerjaan_khusus for update to authenticated using (public.has_role('admin','spv','suptend','admrek'));
+grant select, insert, update on public.pekerjaan_khusus to authenticated;
+
+-- master harga (riwayat per tanggal berlaku) dan rotasi BUMDES tanpa paket borongan
+insert into public.setting (k, v) values
+  ('master_harga', '[
+    {"id":"h1","kode":"exdas_tanam","nama":"Penanaman (paket ExDAS)","vendor":"exdas","satuan":"Ha","harga":3800000,"berlaku":"2026-01-01","pola":"termin","ket":"Termin 1 75% setelah BA Penilaian Penyelesaian Pekerjaan, termin 2 25% setelah BA Penilaian Pekerjaan Retensi"},
+    {"id":"h2","kode":"pengajiran","nama":"Pengajiran","vendor":"exdas","satuan":"Ha","harga":500000,"berlaku":"2026-01-01","pola":"potong","ket":"Kasus khusus, dibayar di depan lalu dipotong dari termin 1"},
+    {"id":"h3","kode":"bumdes_rotasi","nama":"Pemeliharaan (paket rotasi BUMDES)","vendor":"bumdes","satuan":"Ha","harga":2060000,"berlaku":"2026-01-01","pola":"sekali","ket":"kegiatan pemeliharaan berupa penyiangan, pendangiran, pemupukan dan penyulaman"},
+    {"id":"h4","kode":"penyemprotan","nama":"Penyemprotan","vendor":"bumdes","satuan":"Ha","harga":475500,"berlaku":"2026-01-01","pola":"tambahan","ket":""},
+    {"id":"h5","kode":"penyiangan","nama":"Penyiangan","vendor":"bumdes","satuan":"Ha","harga":1152000,"berlaku":"2026-01-01","pola":"tambahan","ket":""}
+  ]'),
+  ('bumdes_tanpa_paket', '{}')
+on conflict (k) do nothing;
+

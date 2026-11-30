@@ -2,9 +2,10 @@
 import { SB } from './sb.js';
 import { S, L, ins, upd, $, $$, toast, confirmSheet, uid, nm, pickFile, fileUrl, notify } from './core.js';
 import * as G from './logic.js';
-import { isRole, seesBlok, seesBA, delegDari, delegKe, terminInfo } from './app.js';
+import { isRole, seesBlok, seesBA, delegDari, delegKe } from './app.js';
+import { tagihan } from './bayar.js';
 import { bodySO } from './opname.js';
-import { slipSheet, canUpah, terminList } from './upah.js';
+import { slipSheet, canUpah } from './upah.js';
 import { SAT_URL, ORTHO, orthoUrl, SLOTS } from './offline.js';
 const { esc, fmt, tgl, jam } = G;
 
@@ -133,9 +134,9 @@ export function renderBAList(shell) {
   shell('Berita acara', null, `<div class="stack">
     ${wait.length ? `<div class="card stack"><h2>Menunggu persetujuan Suptend (${wait.length})</h2><div class="list">${wait.map(p => `<a class="item" href="#blok/${encodeURIComponent(p.blok_id)}"><div class="grow"><b>${esc(G.blokName(S.blokMap[p.blok_id]))} · ${p.status === 'pp_diajukan' ? 'BA Penyelesaian Pekerjaan' : G.TIPE_LBL[p.tipe]}</b><span>${p.status === 'pp_diajukan' ? 'Diajukan ExDAS ' + tgl(p.pp?.diajukan_at) : `Hasil ${fmt(p.pct, 2)}% ${p.hasil?.final ? '· siap disetujui' : ''}`}</span></div>${isRole('suptend') ? '<span class="pill s-warn">Setujui</span>' : ''}</a>`).join('')}</div></div>` : ''}
     ${(S.opname || []).filter(o => o.status === 'selesai').map(o => `<div class="card stack"><h2>BA Stock Opname menunggu persetujuan</h2><a class="item" href="#nursery"><div class="grow"><b>Stock opname bibit nursery</b><span>Selesai ${tgl(o.selesai_at)}</span></div>${isRole('suptend') ? '<span class="pill s-warn">Setujui</span>' : ''}</a></div>`).join('')}
-    ${(() => { if (isRole('bumdes', 'nursery', 'crew')) return ''; const rows = S.blok.filter(b => seesBlok(b)).flatMap(b => (terminInfo(b) || []).filter(x => x.siap && !x.tagih).map(x => ({ b, x }))); const slip = canUpah() && terminList().length ? '<button class="btn ghost block" id="bSlip">Slip gaji ExDAS (Excel)</button>' : ''; return rows.length ? `<div class="card stack"><h2>Termin ExDAS siap ditagih (${rows.length})</h2><div class="list">${rows.map(({ b, x }) => `<a class="item" href="#blok/${encodeURIComponent(b.id)}"><div class="grow"><b>${esc(G.blokName(b))} · ${x.judul} (${x.persen}%)</b><span>${fmt(b.ha, 2)} Ha · Rp ${fmt(x.nilai)}</span></div><span class="pill s-ok">Siap</span></a>`).join('')}</div>${slip}</div>` : slip ? `<div class="card">${slip}</div>` : ''; })()}
+    ${(() => { if (isRole('bumdes', 'nursery', 'crew')) return ''; const rows = S.blok.filter(b => seesBlok(b)).flatMap(b => tagihan(b).filter(x => x.siap && !x.tagih && x.nilai > 0).map(x => ({ b, x }))); const slip = canUpah() ? '<div class="grid2"><button class="btn ghost" data-bslip="exdas">Slip gaji ExDAS</button><button class="btn ghost" data-bslip="bumdes">Slip gaji BUMDES</button></div>' : ''; return rows.length ? `<div class="card stack"><h2>Tagihan vendor siap ditagih (${rows.length})</h2><div class="list">${rows.map(({ b, x }) => `<a class="item" href="#blok/${encodeURIComponent(b.id)}"><div class="grow"><b>${esc(G.blokName(b))} · ${esc(x.judul)}</b><span>${x.vendor === 'bumdes' ? 'BUMDES' : 'ExDAS'} · ${fmt(x.ha, 2)} ${esc(x.satuan)} · Rp ${fmt(x.nilai)}</span></div><span class="pill s-ok">Siap</span></a>`).join('')}</div>${slip}</div>` : slip ? `<div class="card">${slip}</div>` : ''; })()}
     <div class="card stack"><h2>Arsip BA (${list.length})</h2>${list.length ? `<div class="list">${list.map(a => `<a class="item" href="#ba/${a.id}"><div class="grow"><b>BA ${esc(a.jenis)} · ${esc(a.data?.blok?.nama || '')}${a.batal ? ' <span class="pill s-bad">Dibatalkan</span>' : ''}</b><span class="mono">${esc(a.nomor)}</span><span>${tgl(a.created_at)}</span></div><span class="pill ${a.data?.esign || a.confirmed_at ? 's-ok' : a.scan_path ? 's-pend' : 's-idle'}">${a.data?.esign ? 'Final · TTE' : a.confirmed_at ? 'Final' : a.scan_path ? 'Scan diunggah' : 'Perlu ttd'}</span></a>`).join('')}</div>` : '<p class="muted small" style="margin:0">Belum ada BA. BA terbit setelah hasil ≥ 90%, semua tag GL disulam, dan disetujui owner.</p>'}</div></div>`);
-  const bs = document.getElementById('bSlip'); if (bs) bs.addEventListener('click', () => slipSheet([], () => renderBAList(shell)));
+  $$('[data-bslip]').forEach(b => b.addEventListener('click', () => slipSheet({ vendor: b.dataset.bslip }, () => renderBAList(shell))));
 }
 
 // ---------- dokumen ----------
