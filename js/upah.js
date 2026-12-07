@@ -24,9 +24,9 @@ export function slipSheet(opt = {}, after) {
   const vendor = opt.vendor || 'exdas', preKeys = opt.keys || [];
   const all = semuaTagihan(x => x.vendor === vendor && (x.siap || x.potong) && x.nilai > 0).map(t => ({ ...t, key: t.x.key }));
   const pk = crew(vendor), pd = defPeriode();
-  sheet(`<form class="stack" id="sg" novalidate><h2>Slip gaji ${VENDOR_LBL[vendor]} (Excel)</h2>
+  sheet(`<form class="stack" id="sg" novalidate><h2>Slip gaji ${VENDOR_LBL[vendor]}</h2>
     <div class="seg" role="group">${Object.entries(VENDOR_LBL).map(([k, l]) => `<button type="button" data-vv="${k}" class="${k === vendor ? 'on' : ''}">${l}</button>`).join('')}</div>
-    <p class="small" style="margin:0">Nilai tiap pekerjaan dari Master harga, dibagi rata ke pekerja yang dicentang. Hasilnya file Excel berisi sheet <b>Rekap</b> dan <b>slip gaji</b> tiap pekerja.</p>
+    <p class="small" style="margin:0">Nilai tiap pekerjaan dari Master harga, dibagi rata ke pekerja yang dicentang. <b>Slip PDF</b> siap cetak di kertas 24 × 14 cm (sama dengan aplikasi absen); <b>Excel</b> berisi sheet Rekap + slip tiap pekerja.</p>
     <div class="sec"><h3>Pekerjaan</h3>${all.length ? `<div class="list">${all.map(({ b, x, key }) => `<label class="item" style="gap:10px"><input type="checkbox" data-tk="${esc(key)}" ${preKeys.includes(key) || (!preKeys.length && !x.tagih) ? 'checked' : ''} style="width:22px;height:22px;min-height:0;flex:none;margin:0"><div class="grow"><b>${esc(G.blokName(b))} · ${esc(x.judul)}</b><span>${fmt(x.ha, 2)} ${esc(x.satuan)} · Rp ${fmt(x.nilai)}${x.potong ? ' · dibayar di depan' : x.tagih ? ' · sudah ditagih' : ''}</span></div></label>`).join('')}</div>` : '<p class="small muted" style="margin:0">Belum ada tagihan siap untuk vendor ini.</p>'}<p class="note" style="margin:0">Satu file hanya untuk satu jenis pekerjaan (mis. termin 1, penyemprotan, paket pemeliharaan).</p></div>
     <div class="grid2"><label class="f" for="sgA">Periode mulai<input type="date" id="sgA" value="${pd.start}"></label><label class="f" for="sgB">Periode sampai<input type="date" id="sgB" value="${pd.end}"></label></div>
     <label class="f" for="sgP">Tanggal gaji<input type="date" id="sgP" value="${pd.bayar}"></label>
@@ -34,7 +34,7 @@ export function slipSheet(opt = {}, after) {
       ${pk.length ? `<div class="list">${pk.map(p => `<label class="item" style="gap:10px"><input type="checkbox" data-pi="${p.id}" checked style="width:22px;height:22px;min-height:0;flex:none;margin:0"><div class="grow"><b>${esc(p.nama)}</b><span>${esc(p.jabatan || 'Crew Reklamasi')}</span></div></label>`).join('')}</div>` : '<p class="err" style="margin:0">Data crew masih kosong. Isi di menu Vendor & harga.</p>'}</div>
     <label class="f" for="sgH">Diketahui HRGA Supt. <small>nama</small><input id="sgH" value="${esc(set('hrga_supt') || '')}" placeholder="nama HRGA Supt."></label>
     <label style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="sgM" checked style="width:22px;height:22px;min-height:0;flex:none;margin:0"> <span class="small">Tandai pekerjaan terpilih <b>sudah ditagih</b></span></label>
-    <p class="err" id="sgE" hidden></p><div class="grid2"><button type="button" class="btn ghost" data-close>Tutup</button><button class="btn" type="submit">Unduh Excel</button></div></form>`, (box, close) => {
+    <p class="err" id="sgE" hidden></p><button class="btn block" type="submit" data-out="pdf">Unduh slip PDF (kertas 24 × 14 cm)</button><div class="grid2"><button type="button" class="btn ghost" data-close>Tutup</button><button class="btn ghost" type="submit" data-out="xlsx">Unduh Excel (rekap + slip)</button></div></form>`, (box, close) => {
     const q = s => box.querySelector(s), fail = m => { q('#sgE').textContent = m; q('#sgE').hidden = false; };
     box.querySelectorAll('[data-vv]').forEach(bt => bt.addEventListener('click', () => { if (bt.dataset.vv === vendor) return; close(); slipSheet({ vendor: bt.dataset.vv }, after); }));
     q('#sg').addEventListener('submit', async e => {
@@ -44,13 +44,14 @@ export function slipSheet(opt = {}, after) {
       const orang = pk.filter(p => q(`[data-pi="${p.id}"]`).checked); if (!orang.length) return fail('Pilih minimal satu pekerja.');
       const a = q('#sgA').value, bb = q('#sgB').value, bayar = q('#sgP').value, hrga = q('#sgH').value.trim();
       if (!a || !bb || bb < a) return fail('Periode tidak valid.');
-      const bt = q('button[type=submit]'); bt.disabled = true; bt.textContent = 'Menyusun…';
+      const bt = e.submitter || q('button[type=submit]'), out = bt.dataset.out || 'xlsx', lbl = bt.textContent; bt.disabled = true; bt.textContent = 'Menyusun…';
       try {
-        await buatExcel({ vendor, sel, orang, start: a, end: bb, bayar, hrga });
+        if (out === 'pdf') await slipPdf({ vendor, sel, orang, start: a, end: bb, bayar });
+        else await buatExcel({ vendor, sel, orang, start: a, end: bb, bayar, hrga });
         if (hrga && hrga !== set('hrga_supt')) upd('setting', { k: 'hrga_supt' }, { v: hrga }).catch(() => {});
         if (q('#sgM').checked) await setTagih(sel.map(t => t.x).filter(x => !x.tagih), `slip gaji ${tglPanjang(a)} – ${tglPanjang(bb)}`).catch(() => {});
-        close(); toast('File Excel slip gaji diunduh.', 3000); after && after();
-      } catch (x) { bt.disabled = false; bt.textContent = 'Unduh Excel'; fail(x.message); }
+        close(); toast(out === 'pdf' ? 'Slip gaji PDF diunduh.' : 'File Excel slip gaji diunduh.', 3000); after && after();
+      } catch (x) { bt.disabled = false; bt.textContent = lbl; fail(x.message); }
     });
   });
 }
@@ -130,3 +131,21 @@ async function buatExcel({ vendor, sel, orang, start, end, bayar, hrga }) {
   return { ha, ttl, fn };
 }
 
+
+// slip gaji PDF 24 × 14 cm (tata letak sama dengan aplikasi absen); angka sama dengan sheet Rekap Excel
+async function slipPdf({ vendor, sel, orang, start, end, bayar }) {
+  const { unduhSlipPdf, angka } = await import('./slipcetak.js');
+  const x0 = sel[0].x, kode = x0.kode, persen = x0.persen, n = orang.length, termin = kode === 't1' || kode === 't2';
+  const ha = +sel.reduce((a, t) => a + Number(t.x.ha || 0), 0).toFixed(3), total = sel.reduce((a, t) => a + t.x.nilai, 0), potong = kode === 't1' ? sel.reduce((a, t) => a + (t.x.potongN || 0), 0) : 0;
+  const tf = termin ? x0.paket : 0, satuan = x0.satuan || 'Ha', sama = new Set(sel.map(t => t.x.harga)).size === 1;
+  const namaKerja = termin ? 'Penanaman' : (x0.pk?.nama || hargaRow(kode)?.nama || x0.judul).replace(/\s*\(.*\)\s*$/, '');
+  const upah = termin ? (potong ? (ha * tf * 0.75 - potong) / ha : tf * persen / 100) : (sama ? Number(x0.harga) : (ha ? total / ha : 0));
+  const per = ha / n, blokTxt = sel.map(t => `${G.blokName(t.b)} ${fmt(t.x.ha, 2)} ${satuan}`).join(', ');
+  const periodeTeks = `${tglPanjang(start)} s.d ${tglPanjang(end)}`, tempatTanggal = `Hajak, ${tglPanjang(bayar)}`;
+  const list = orang.map(p => ({ nama: p.nama, jabatan: p.jabatan || 'Crew Reklamasi', periodeTeks, tempatTanggal, thp: Math.round(per * upah),
+    besaran: `Rp ${angka(upah)}/${satuan}`,
+    notes: [`${satuan === 'Ha' ? 'Luasan' : 'Volume'} <span class="jarak">${per.toFixed(3)}</span> ${esc(satuan)}`,
+      `${esc(namaKerja)}${termin ? ` · termin ${x0.ke} (${persen}%)` : ''} → ${esc(blokTxt)}`] }));
+  const tim = vendor === 'bumdes' ? 'BUMDES' : 'Ex Das';
+  await unduhSlipPdf(list, `Slip gaji ${tim} - ${termin ? 'Termin ' + x0.ke : namaKerja} ${String(ha).replace('.', ',')} ${satuan} - ${tglPanjang(bayar)}`);
+}
