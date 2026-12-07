@@ -9,13 +9,15 @@ function matriks(text) {
   for (let r = 0; r < n; r++) { const row = []; for (let c = 0; c < n; c++) row.push(m.isDark(r, c)); rows.push(row); }
   return rows;
 }
-// satu sisi (lebar 50 mm): QR 33 mm, nomor tag, nama perusahaan
-function sisi(pdf, x0, id, mat) {
-  const n = mat.length, qs = 33, mod = qs / n, qx = x0 + (50 - qs) / 2, qy = 3;
+// satu sisi: QR 30 mm dimepetkan ke tepi luar (kiri / kanan) supaya bagian tengah stiker
+// yang menempel di lekukan ajir kosong; nomor tag & nama perusahaan di bawah QR.
+export const QS = 30, TEPI = 2;
+function sisi(pdf, kanan, id, mat) {
+  const n = mat.length, qs = QS, mod = qs / n, qx = kanan ? LABEL.w - TEPI - qs : TEPI, qy = 4.5, cx = qx + qs / 2;
   pdf.setFillColor(0, 0, 0);
   for (let r = 0; r < n; r++) { let c = 0; while (c < n) { if (!mat[r][c]) { c++; continue; } let e = c; while (e < n && mat[r][e]) e++; pdf.rect(qx + c * mod, qy + r * mod, (e - c) * mod + 0.02, mod + 0.02, 'F'); c = e; } }
-  pdf.setFont('helvetica', 'bold'); pdf.setFontSize(13); pdf.text(id, x0 + 25, 41.5, { align: 'center' });
-  pdf.setFont('helvetica', 'normal'); pdf.setFontSize(7); pdf.text('PT HAMPARAN MULYA', x0 + 25, 45.5, { align: 'center' });
+  pdf.setFont('helvetica', 'bold'); pdf.setFontSize(13); pdf.text(id, cx, 40.5, { align: 'center' });
+  pdf.setFont('helvetica', 'normal'); pdf.setFontSize(7); pdf.text('PT HAMPARAN MULYA', cx, 44.5, { align: 'center' });
 }
 export async function unduhLabelPdf(ids, namaFile) {
   await muat('lib/jspdf.umd.min.js');
@@ -23,7 +25,7 @@ export async function unduhLabelPdf(ids, namaFile) {
   const pdf = new jsPDF({ unit: 'mm', format: [LABEL.w, LABEL.h], orientation: 'landscape', compress: true });
   ids.forEach((id, i) => {
     if (i) pdf.addPage([LABEL.w, LABEL.h], 'landscape');
-    const mat = matriks(id); sisi(pdf, 0, id, mat); sisi(pdf, 50, id, mat);
+    const mat = matriks(id); sisi(pdf, false, id, mat); sisi(pdf, true, id, mat);
     // garis lipat tipis di tengah sebagai patokan melingkarkan ke ajir
     pdf.setDrawColor(150); pdf.setLineWidth(0.15); pdf.setLineDashPattern([1, 1.5], 0); pdf.line(50, 2, 50, 48); pdf.setLineDashPattern([], 0);
   });
