@@ -307,8 +307,8 @@ export function renderCetakTag(shell) {
   shell('Cetak tag', null, `<div class="stack">
     <div class="card stack noprint"><p class="small" style="margin:0">Pesan nomor tag berurutan lalu cetak. Tag belum terikat ke blok; terikat saat scan pertama di lapangan.</p>
       <div class="grid2"><label class="f" for="ctN">Jumlah tag<input id="ctN" type="number" min="1" max="500" value="40" inputmode="numeric"></label><label class="f" for="ctS">Ukuran<select id="ctS"><option value="label" selected>Stiker 100×50 mm · 2 QR</option><option value="30">Kertas biasa 30 mm</option><option value="40">Kertas biasa 40 mm</option><option value="50">Kertas biasa 50 mm</option></select></label></div>
-      <button class="btn" id="ctGo">Pesan nomor & tampilkan</button>${lastTags ? (lastTags.mm === 'label' ? '<button class="btn" id="ctPdf">Unduh PDF stiker (100×50 mm)</button>' : '<button class="btn ghost" id="ctPr">Cetak</button>') : ''}
-      <p class="note">Nomor yang sudah dipesan tidak dipakai ulang. <b>Stiker 100×50 mm</b>: 1 stiker berisi 2 QR yang sama, mepet tepi kiri & kanan (tengahnya kosong untuk lekukan ajir) → lingkarkan ke ajir supaya bisa di-scan dari dua sisi. Cetak PDF-nya di printer label dengan ukuran kertas 100×50 mm, skala 100% / ukuran asli.</p></div>
+      <button class="btn" id="ctGo">Pesan nomor & tampilkan</button>${lastTags ? (lastTags.mm === 'label' ? '<button class="btn" id="ctLs">Cetak langsung ke printer label</button><button class="btn ghost" id="ctPdf">Unduh PDF stiker (100×50 mm)</button>' : '<button class="btn ghost" id="ctPr">Cetak</button>') : ''}
+      <p class="note">Nomor yang sudah dipesan tidak dipakai ulang. <b>Stiker 100×50 mm</b>: 1 stiker berisi 2 QR yang sama, mepet tepi kiri & kanan (tengahnya kosong untuk lekukan ajir) → lingkarkan ke ajir supaya bisa di-scan dari dua sisi. <br><b>Cetak langsung</b> (laptop + driver TSC): pilih printer TSC di dialog Print, ukuran kertas 100 × 50 mm, margin None/Tidak ada, skala 100% (Default), matikan Headers and footers.</p></div>
     <div id="ctOut" class="taggrid"></div></div>`);
   const draw = () => {
     if (!lastTags) return; const mm = lastTags.mm; const out = $('#ctOut');
@@ -331,6 +331,9 @@ export function renderCetakTag(shell) {
     catch (e) { toast(e.net ? 'Pesan nomor butuh sinyal.' : e.message); }
   });
   const pr = $('#ctPr'); if (pr) pr.addEventListener('click', () => window.print());
+  const ls = $('#ctLs'); if (ls) ls.addEventListener('click', async () => {
+    try { const { cetakLangsung } = await import('./taglabel.js'); await cetakLangsung(lastTags.ids); } catch (e) { toast(e.message); }
+  });
   const pd = $('#ctPdf'); if (pd) pd.addEventListener('click', async () => {
     pd.disabled = true; pd.textContent = 'Menyusun PDF…';
     try { const { unduhLabelPdf } = await import('./taglabel.js'); const ids = lastTags.ids; await unduhLabelPdf(ids, `Tag QR ${ids[0]} sd ${ids[ids.length - 1]} (${ids.length} stiker 100x50)`); toast('PDF stiker diunduh.'); }

@@ -31,3 +31,30 @@ export async function unduhLabelPdf(ids, namaFile) {
   });
   pdf.save(namaFile.replace(/[\\/:*?"<>|]+/g, '-') + '.pdf');
 }
+// cetak langsung ke printer label (driver TSC di laptop/PC): dialog Print dengan halaman pasti 100 × 50 mm, QR berupa SVG vektor
+function svgQR(mat) {
+  const n = mat.length; let d = '';
+  for (let r = 0; r < n; r++) { let c = 0; while (c < n) { if (!mat[r][c]) { c++; continue; } let e = c; while (e < n && mat[r][e]) e++; d += `M${c} ${r}h${e - c}v1h-${e - c}z`; c = e; } }
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n} ${n}" shape-rendering="crispEdges" style="width:${QS}mm;height:${QS}mm;display:block"><path d="${d}" fill="#000"/></svg>`;
+}
+export function cetakLangsung(ids) {
+  const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const sisiH = (id, svg, kanan) => `<div class="q" style="${kanan ? 'right' : 'left'}:${TEPI}mm">${svg}<div class="n">${esc(id)}</div><div class="p">PT HAMPARAN MULYA</div></div>`;
+  const body = ids.map(id => { const svg = svgQR(matriks(id)); return `<div class="lbl">${sisiH(id, svg, false)}${sisiH(id, svg, true)}</div>`; }).join('');
+  const html = `<!doctype html><html><head><meta charset="utf-8"><title>Tag QR ${esc(ids[0])} sd ${esc(ids[ids.length - 1])}</title><style>
+    @page { size: ${LABEL.w}mm ${LABEL.h}mm; margin: 0; }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { width: ${LABEL.w}mm; background: #fff; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .lbl { position: relative; width: ${LABEL.w}mm; height: ${LABEL.h}mm; overflow: hidden; page-break-after: always; break-after: page; font-family: Arial, Helvetica, sans-serif; color: #000; }
+    .lbl:last-child { page-break-after: auto; break-after: auto; }
+    .q { position: absolute; top: 4.5mm; width: ${QS}mm; text-align: center; }
+    .n { font-weight: 700; font-size: 13pt; line-height: 1; margin-top: 2mm; white-space: nowrap; }
+    .p { font-size: 7pt; line-height: 1; margin-top: 1mm; white-space: nowrap; }
+  </style></head><body>${body}</body></html>`;
+  document.getElementById('tagPrintFrame')?.remove();
+  const f = document.createElement('iframe'); f.id = 'tagPrintFrame';
+  f.style.cssText = 'position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden';
+  document.body.appendChild(f);
+  const doc = f.contentDocument; doc.open(); doc.write(html); doc.close();
+  return new Promise(ok => setTimeout(() => { f.contentWindow.focus(); f.contentWindow.print(); ok(); }, 300));
+}
