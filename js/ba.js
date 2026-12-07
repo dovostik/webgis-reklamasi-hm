@@ -306,12 +306,19 @@ let lastTags = null;
 export function renderCetakTag(shell) {
   shell('Cetak tag', null, `<div class="stack">
     <div class="card stack noprint"><p class="small" style="margin:0">Pesan nomor tag berurutan lalu cetak. Tag belum terikat ke blok; terikat saat scan pertama di lapangan.</p>
-      <div class="grid2"><label class="f" for="ctN">Jumlah tag<input id="ctN" type="number" min="1" max="500" value="40" inputmode="numeric"></label><label class="f" for="ctS">Ukuran<select id="ctS"><option value="30">30 mm</option><option value="40" selected>40 mm</option><option value="50">50 mm</option></select></label></div>
-      <button class="btn" id="ctGo">Pesan nomor & tampilkan</button>${lastTags ? '<button class="btn ghost" id="ctPr">Cetak</button>' : ''}
-      <p class="note">Nomor yang sudah dipesan tidak dipakai ulang. Ukuran printer thermal menyusul; atur skala di dialog cetak bila perlu.</p></div>
+      <div class="grid2"><label class="f" for="ctN">Jumlah tag<input id="ctN" type="number" min="1" max="500" value="40" inputmode="numeric"></label><label class="f" for="ctS">Ukuran<select id="ctS"><option value="label" selected>Stiker 100×50 mm · 2 QR</option><option value="30">Kertas biasa 30 mm</option><option value="40">Kertas biasa 40 mm</option><option value="50">Kertas biasa 50 mm</option></select></label></div>
+      <button class="btn" id="ctGo">Pesan nomor & tampilkan</button>${lastTags ? (lastTags.mm === 'label' ? '<button class="btn" id="ctPdf">Unduh PDF stiker (100×50 mm)</button>' : '<button class="btn ghost" id="ctPr">Cetak</button>') : ''}
+      <p class="note">Nomor yang sudah dipesan tidak dipakai ulang. <b>Stiker 100×50 mm</b>: 1 stiker berisi 2 QR yang sama (kiri & kanan) → lingkarkan ke ajir supaya bisa di-scan dari dua sisi. Cetak PDF-nya di printer label dengan ukuran kertas 100×50 mm, skala 100% / ukuran asli.</p></div>
     <div id="ctOut" class="taggrid"></div></div>`);
   const draw = () => {
     if (!lastTags) return; const mm = lastTags.mm; const out = $('#ctOut');
+    if (mm === 'label') {
+      out.style.cssText = 'display:flex;flex-wrap:wrap;gap:3mm;background:#fff;padding:2mm';
+      const lihat = lastTags.ids.slice(0, 12);
+      out.innerHTML = lihat.map(t => `<div style="width:100mm;height:50mm;border:1px solid #999;border-radius:2mm;display:flex;font-family:Arial;color:#000">${[0, 1].map(k => `<div style="width:50mm;${k ? '' : 'border-right:1px dashed #bbb;'}text-align:center;padding-top:3mm"><div data-q="${t}" style="display:flex;justify-content:center"></div><div style="font-weight:700;font-size:13pt;margin-top:1.5mm">${t}</div><div style="font-size:7pt">PT HAMPARAN MULYA</div></div>`).join('')}</div>`).join('') + (lastTags.ids.length > lihat.length ? `<p class="small" style="width:100%">Pratinjau ${lihat.length} dari ${lastTags.ids.length} stiker — PDF berisi semuanya.</p>` : '');
+      out.querySelectorAll('[data-q]').forEach(el => new window.QRCode(el, { text: el.dataset.q, width: 125, height: 125, correctLevel: window.QRCode.CorrectLevel.M }));
+      return;
+    }
     out.style.cssText = `display:grid;grid-template-columns:repeat(auto-fill,${mm}mm);gap:2mm;background:#fff;padding:2mm`;
     out.innerHTML = lastTags.ids.map(t => `<div style="width:${mm}mm;border:1px dashed #999;padding:1.5mm;text-align:center;font-family:Arial;color:#000;break-inside:avoid"><div data-q="${t}" style="display:flex;justify-content:center"></div><div style="font-size:${Math.max(7, mm / 4.4)}px;font-weight:700;margin-top:1mm">${t}</div><div style="font-size:6px">PT HAMPARAN MULYA</div></div>`).join('');
     const px = Math.round((mm - 5) * 3.78);
@@ -320,8 +327,13 @@ export function renderCetakTag(shell) {
   draw();
   $('#ctGo').addEventListener('click', async () => {
     const n = Math.min(500, Math.max(1, Number($('#ctN').value) || 0));
-    try { const end = Number(await SB.rpc('next_number', { p_name: 'tag', p_n: n })); lastTags = { mm: Number($('#ctS').value), ids: Array.from({ length: n }, (_, i) => 'HM-T-' + String(end - n + 1 + i).padStart(6, '0')) }; toast(`${lastTags.ids[0]} s/d ${lastTags.ids[n - 1]}`); renderCetakTag(shell); }
+    try { const end = Number(await SB.rpc('next_number', { p_name: 'tag', p_n: n })); lastTags = { mm: $('#ctS').value === 'label' ? 'label' : Number($('#ctS').value), ids: Array.from({ length: n }, (_, i) => 'HM-T-' + String(end - n + 1 + i).padStart(6, '0')) }; toast(`${lastTags.ids[0]} s/d ${lastTags.ids[n - 1]}`); renderCetakTag(shell); }
     catch (e) { toast(e.net ? 'Pesan nomor butuh sinyal.' : e.message); }
   });
   const pr = $('#ctPr'); if (pr) pr.addEventListener('click', () => window.print());
+  const pd = $('#ctPdf'); if (pd) pd.addEventListener('click', async () => {
+    pd.disabled = true; pd.textContent = 'Menyusun PDF…';
+    try { const { unduhLabelPdf } = await import('./taglabel.js'); const ids = lastTags.ids; await unduhLabelPdf(ids, `Tag QR ${ids[0]} sd ${ids[ids.length - 1]} (${ids.length} stiker 100x50)`); toast('PDF stiker diunduh.'); }
+    catch (e) { toast(e.message); } finally { pd.disabled = false; pd.textContent = 'Unduh PDF stiker (100×50 mm)'; }
+  });
 }
