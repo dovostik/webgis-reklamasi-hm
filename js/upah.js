@@ -109,9 +109,10 @@ async function buatExcel({ vendor, sel, orang, start, end, bayar, hrga }) {
   // ---- slip per pekerja ----
   orang.forEach((p, i) => {
     const r = R0 + i, name = `${i + 1}. ${p.nama}`.replace(/[\\/?*[\]:]/g, '').slice(0, 31);
-    const s = wb.addWorksheet(name, { pageSetup: { paperSize: 9, orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0 } });
-    [12, 2, 22, 7, 4, 3, 12, 2, 13].forEach((w, k) => { s.getColumn(k + 1).width = w; });
-    s.getCell('A1').value = 'SLIP GAJI HARIAN'; s.getCell('A1').font = { bold: true, size: 12 };
+    // pengaturan cetak disamakan dengan template slip HM (kertas continuous form, skala 94%, area A1:I18)
+    const s = wb.addWorksheet(name, { pageSetup: { paperSize: 147, orientation: 'portrait', scale: 94, fitToPage: false, printArea: 'A1:I18', margins: { left: 0.7, right: 0.7, top: 0.75, bottom: 0.75, header: 0.3, footer: 0.3 } } });
+    [14.14, 1.86, 13.29, 7.57, 11.29, 9.14, 8.43, 8.43, 16].forEach((w, k) => { s.getColumn(k + 1).width = w; }); s.getRow(15).height = 18.75;
+    s.getCell('A1').value = 'SLIP GAJI HARIAN'; s.getCell('A1').font = { bold: true, size: 11 };
     const kv = (row, a, v, fmtv) => { s.getCell(`A${row}`).value = a; s.getCell(`B${row}`).value = ':'; s.getCell(`C${row}`).value = v; if (fmtv) s.getCell(`C${row}`).numFmt = fmtv; };
     kv(4, 'Nama', { formula: `Rekap!B${r}` }); s.getCell('C4').font = { bold: true };
     kv(5, 'Jabatan', { formula: `Rekap!C${r}` }); kv(6, 'Periode', periodeTxt); kv(7, 'Besaran Upah', { formula: `Rekap!${upahC.replace(/\$/g, '')}` }, '#,##0'); s.getCell('D7').value = '/' + satuan;
