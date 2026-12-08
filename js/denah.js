@@ -28,10 +28,33 @@ function frame() {
   // sudut dominan: sisi terpanjang tiap bedengan, dinormalkan ke kelipatan 90°
   const angs = beds.map(b => { const r = (ringsOf(b.geom)[0] || []).map(m); let best = 0, a = 0; for (let i = 0; i + 1 < r.length; i++) { const dx = r[i + 1][0] - r[i][0], dy = r[i + 1][1] - r[i][1], d = Math.hypot(dx, dy); if (d > best) { best = d; a = Math.atan2(dy, dx); } } let t = a % (Math.PI / 2); if (t < -Math.PI / 4) t += Math.PI / 2; if (t > Math.PI / 4) t -= Math.PI / 2; return t; }).sort((a, b) => a - b);
   const th = angs[Math.floor(angs.length / 2)] || 0, c = Math.cos(-th), s = Math.sin(-th);
-  const T = p => { const [x, y] = m(p); return [(x * c - y * s) * UNIT, -(x * s + y * c) * UNIT]; };
+  const Tm = ([x, y]) => [(x * c - y * s) * UNIT, -(x * s + y * c) * UNIT];
+  const T = p => Tm(m(p));
   const box = pts => { const xs = pts.map(p => p[0]), ys = pts.map(p => p[1]); return { x: Math.min(...xs), y: Math.min(...ys), w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) }; };
-  const B = beds.map(b => ({ kode: b.kode, cl: b.cluster, ...box(ringsOf(b.geom).flat().map(T)) }));
+  // bedengan yang arahnya beda dari arah dominan (mis. area bedengan baru yang miring) diputar sebagai satu kelompok
+  // di sekitar titik tengah kelompoknya, supaya kotaknya lurus dan tidak saling bertumpuk di denah
+  const Q = Math.PI / 2, norm = t => { t = ((t % Q) + Q) % Q; return t > Q / 2 ? t - Q : t; };
+  const own = beds.map(b => { const r = (ringsOf(b.geom)[0] || []).map(m); let best = 0, a = 0; for (let i = 0; i + 1 < r.length; i++) { const dx = r[i + 1][0] - r[i][0], dy = r[i + 1][1] - r[i][1], d = Math.hypot(dx, dy); if (d > best) { best = d; a = Math.atan2(dy, dx); } } return norm(a - th); });
+  const pm = beds.map(b => ringsOf(b.geom).flat().map(m)), grp = {};
+  own.forEach((d, i) => { if (Math.abs(d) > 2 * Math.PI / 180) { const k = Math.round(d / (4 * Math.PI / 180)); (grp[k] = grp[k] || []).push(i); } });
+  const gIdx = Object.values(grp);
+  gIdx.forEach(ix => {
+    const ps = ix.flatMap(i => pm[i]), cx = ps.reduce((a, p) => a + p[0], 0) / ps.length, cy = ps.reduce((a, p) => a + p[1], 0) / ps.length;
+    const d = ix.reduce((a, i) => a + own[i], 0) / ix.length, rc = Math.cos(-d), rs = Math.sin(-d);
+    ix.forEach(i => { pm[i] = pm[i].map(([x, y]) => [cx + (x - cx) * rc - (y - cy) * rs, cy + (x - cx) * rs + (y - cy) * rc]); });
+  });
+  const B = beds.map((b, i) => ({ kode: b.kode, cl: b.cluster, ...box(pm[i].map(Tm)) }));
   const F = S.nursery_fitur.map(f => ({ layer: f.layer, props: f.props || {}, rings: ringsOf(f.geom).map(r => r.map(T)) }));
+  // kelompok yang diputar bisa mengenai bedengan / fasilitas lain: geser menjauh sedikit demi sedikit sampai bebas
+  const hit = (p, q, g = UNIT * .3) => p.x < q.x + q.w + g && q.x < p.x + p.w + g && p.y < q.y + q.h + g && q.y < p.y + p.h + g;
+  const facB = F.filter(x => x.layer === 'fasilitas').map(x => box(x.rings.flat()));
+  gIdx.forEach(ix => {
+    const set = new Set(ix), others = [...B.filter((_, i) => !set.has(i)), ...facB]; if (!others.length) return;
+    const gb = box(ix.flatMap(i => [[B[i].x, B[i].y], [B[i].x + B[i].w, B[i].y + B[i].h]]));
+    const ob = box(others.flatMap(o => [[o.x, o.y], [o.x + o.w, o.y + o.h]]));
+    let vx = (gb.x + gb.w / 2) - (ob.x + ob.w / 2), vy = (gb.y + gb.h / 2) - (ob.y + ob.h / 2); const vl = Math.hypot(vx, vy) || 1; vx = vx / vl * UNIT * .25; vy = vy / vl * UNIT * .25;
+    for (let k = 0; k < 400 && ix.some(i => others.some(o => hit(B[i], o))); k++) ix.forEach(i => { B[i].x += vx; B[i].y += vy; });
+  });
   const pts = [...B.flatMap(b => [[b.x, b.y], [b.x + b.w, b.y + b.h]]), ...F.flatMap(f => f.rings.flat())];
   const vb = box(pts); const pad = 2 * UNIT;
   return (cache = { key, ok: true, B, F, vb: { x: vb.x - pad, y: vb.y - pad, w: vb.w + 2 * pad, h: vb.h + 2 * pad } });
