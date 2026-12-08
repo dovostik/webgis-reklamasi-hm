@@ -37,16 +37,18 @@ function svgQR(mat) {
   for (let r = 0; r < n; r++) { let c = 0; while (c < n) { if (!mat[r][c]) { c++; continue; } let e = c; while (e < n && mat[r][e]) e++; d += `M${c} ${r}h${e - c}v1h-${e - c}z`; c = e; } }
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${n} ${n}" shape-rendering="crispEdges" style="width:${QS}mm;height:${QS}mm;display:block"><path d="${d}" fill="#000"/></svg>`;
 }
-export function cetakLangsung(ids) {
+// putar = true: halaman dikirim tegak 50 × 100 mm dengan isi diputar 90°, untuk driver yang kertasnya diatur 50 × 100
+export function cetakLangsung(ids, putar = false) {
   const esc = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
   const sisiH = (id, svg, kanan) => `<div class="q" style="${kanan ? 'right' : 'left'}:${TEPI}mm">${svg}<div class="n">${esc(id)}</div><div class="p">PT HAMPARAN MULYA</div></div>`;
-  const body = ids.map(id => { const svg = svgQR(matriks(id)); return `<div class="lbl">${sisiH(id, svg, false)}${sisiH(id, svg, true)}</div>`; }).join('');
+  const body = ids.map(id => { const svg = svgQR(matriks(id)); return `<div class="pg"><div class="lbl">${sisiH(id, svg, false)}${sisiH(id, svg, true)}</div></div>`; }).join('');
   const html = `<!doctype html><html><head><meta charset="utf-8"><title>Tag QR ${esc(ids[0])} sd ${esc(ids[ids.length - 1])}</title><style>
-    @page { size: ${LABEL.w}mm ${LABEL.h}mm; margin: 0; }
+    @page { size: ${putar ? LABEL.h : LABEL.w}mm ${putar ? LABEL.w : LABEL.h}mm; margin: 0; }
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    html, body { width: ${LABEL.w}mm; background: #fff; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-    .lbl { position: relative; width: ${LABEL.w}mm; height: ${LABEL.h}mm; overflow: hidden; page-break-after: always; break-after: page; font-family: Arial, Helvetica, sans-serif; color: #000; }
-    .lbl:last-child { page-break-after: auto; break-after: auto; }
+    html, body { width: ${putar ? LABEL.h : LABEL.w}mm; background: #fff; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    .pg { position: relative; width: ${putar ? LABEL.h : LABEL.w}mm; height: ${putar ? LABEL.w : LABEL.h}mm; overflow: hidden; page-break-after: always; break-after: page; }
+    .pg:last-child { page-break-after: auto; break-after: auto; }
+    .lbl { position: absolute; left: 0; top: 0; width: ${LABEL.w}mm; height: ${LABEL.h}mm; font-family: Arial, Helvetica, sans-serif; color: #000; ${putar ? `transform-origin: 0 0; transform: translate(${LABEL.h}mm, 0) rotate(90deg);` : ''} }
     .q { position: absolute; top: 4.5mm; width: ${QS}mm; text-align: center; }
     .n { font-weight: 700; font-size: 13pt; line-height: 1; margin-top: 2mm; white-space: nowrap; }
     .p { font-size: 7pt; line-height: 1; margin-top: 1mm; white-space: nowrap; }
