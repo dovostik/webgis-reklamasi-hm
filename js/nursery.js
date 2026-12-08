@@ -783,7 +783,10 @@ export function renderGudang(shell) {
         if (tipe === 'masuk' && !bukti) { er.textContent = 'Lampirkan foto bukti barang masuk.'; er.hidden = false; return; }
         const stok = tipe === 'opname' ? n : Number(m.stok || 0) + (tipe === 'masuk' ? n : -n);
         await ins('barang_tx', { barang: m.nama, tipe, n: tipe === 'opname' ? n - Number(m.stok || 0) : n, keperluan: tipe === 'keluar' ? box.querySelector('#bxP').value : tipe === 'opname' ? 'Penyesuaian opname' : 'Barang masuk', lokasi: tipe === 'keluar' ? box.querySelector('#bxO').value : 'Gudang', bukti, oleh: S.me.id });
-        await upd('barang', { nama: m.nama }, { stok }); close(); toast('Tersimpan.'); renderGudang(shell);
+        await upd('barang', { nama: m.nama }, { stok });
+        // material pekerjaan (NPK / pupuk kandang / LCC) yang dikeluarkan ke blok aktif ikut tercatat sebagai kiriman, agar bisa diterima GL / vendor
+        let ke = null; if (tipe === 'keluar') { const lk = box.querySelector('#bxO').value; ke = L.matDemand().find(d => d.b.nama === lk && d.match(m)); if (ke) await ins('kirim_mat', { id: uid(), periode_id: ke.p.id, blok_id: ke.b.id, kel: ke.kel, barang: m.nama, n, dikirim_oleh: S.me.id }); }
+        close(); toast(ke ? `Tersimpan. ${m.nama} ${fmt(n, 1)} ${m.satuan} juga tercatat dikirim ke ${G.blokName(ke.b)} — menunggu diterima di lapangan.` : 'Tersimpan.', ke ? 4500 : 2500); renderGudang(shell);
       });
     });
   }));
