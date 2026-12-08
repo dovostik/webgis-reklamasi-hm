@@ -28,7 +28,7 @@ export const STATUS_LBL = {
 };
 export const PP_FOTO = ['Pengajiran', 'Pupuk kandang di lubang tanam', 'Penanaman', 'Penaburan LCC'];
 // BUMDES rotasi perawatan: 4 foto kegiatan sesuai rincian BA Penyelesaian Pekerjaan perawatan
-export const PP_FOTO_RAWAT = ['Pendangiran / penyiangan piringan', 'Pemupukan NPK', 'Penyulaman', 'Kondisi blok setelah perawatan'];
+export const PP_FOTO_RAWAT = ['Penebasan / Pendangiran', 'Pemupukan NPK', 'Penyulaman', 'Kondisi blok setelah perawatan'];
 export const ppFotoLbl = p => p && p.tipe === 'rotasi' ? PP_FOTO_RAWAT : PP_FOTO;
 export const TIPE_LBL = { cek1: 'Cek 1 penanaman', retensi: 'Retensi', rotasi: 'Rotasi perawatan' };
 
