@@ -27,6 +27,9 @@ export const STATUS_LBL = {
   sulam_gl: 'Vendor menyulam tag GL', verifikasi: 'Siap verifikasi GL', menunggu_persetujuan: 'Menunggu persetujuan Suptend', selesai: 'Selesai'
 };
 export const PP_FOTO = ['Pengajiran', 'Pupuk kandang di lubang tanam', 'Penanaman', 'Penaburan LCC'];
+// BUMDES rotasi perawatan: 4 foto kegiatan sesuai rincian BA Penyelesaian Pekerjaan perawatan
+export const PP_FOTO_RAWAT = ['Pendangiran / penyiangan piringan', 'Pemupukan NPK', 'Penyulaman', 'Kondisi blok setelah perawatan'];
+export const ppFotoLbl = p => p && p.tipe === 'rotasi' ? PP_FOTO_RAWAT : PP_FOTO;
 export const TIPE_LBL = { cek1: 'Cek 1 penanaman', retensi: 'Retensi', rotasi: 'Rotasi perawatan' };
 
 // ---------- tanggal ----------

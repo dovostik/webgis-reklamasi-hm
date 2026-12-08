@@ -399,7 +399,7 @@ function renderBlok(id) {
   }
   if (isRole('suptend') && p && p.status === 'menunggu_persetujuan') {
     const v2 = p.vendor === 'exdas' && (p.tipe === 'cek1' || p.hasil?.v2), rw = p.hasil?.rows?.[2];
-    act += `<div class="card stack"><h2>Persetujuan Suptend${v2 ? ' · ' + (p.tipe === 'cek1' ? 'BA Penilaian Penyelesaian Pekerjaan' : 'BA Penilaian Pekerjaan Retensi') : ''}</h2><p class="small" style="margin:0">${v2 ? `Tertanam ${fmt(rw?.r)} · mati <b>${fmt(rw?.m)}</b> (${fmt(rw?.r ? rw.m / rw.r * 100 : 0, 1)}%) · hidup ${fmt(p.pct, 2)}%. ${p.tipe === 'cek1' ? 'Setelah terbit, termin 75% siap ditagih dan vendor menyulam semua tanaman mati.' : 'Vendor tetap menyulam tanaman mati; termin 25% setelah sulam selesai.'}` : `Hasil ${fmt(p.pct, 2)}% (≥ 90%). Semua tag GL sudah disulam vendor.`}${p.hasil?.diajukan ? ` Diajukan ${esc(nm(p.hasil.diajukan.id))} ${tgl(p.hasil.diajukan.at)}.` : ''}</p><button class="btn block" id="aOk">Setujui dan terbitkan BA (tanda tangan elektronik)</button></div>`;
+    act += `<div class="card stack"><h2>Persetujuan Suptend${v2 ? ' · ' + (p.tipe === 'cek1' ? 'BA Penilaian Penyelesaian Pekerjaan' : 'BA Penilaian Pekerjaan Retensi') : ''}</h2><p class="small" style="margin:0">${v2 ? `Tertanam ${fmt(rw?.r)} · mati <b>${fmt(rw?.m)}</b> (${fmt(rw?.r ? rw.m / rw.r * 100 : 0, 1)}%) · hidup ${fmt(p.pct, 2)}%. ${p.tipe === 'cek1' ? 'Setelah terbit, termin 75% siap ditagih dan vendor menyulam semua tanaman mati.' : 'Vendor tetap menyulam tanaman mati; termin 25% setelah sulam selesai.'}` : `Hasil ${fmt(p.pct, 2)}% (≥ 90%). Semua tag GL sudah disulam vendor.`}${p.hasil?.diajukan ? ` Diajukan ${esc(nm(p.hasil.diajukan.id))} ${tgl(p.hasil.diajukan.at)}.` : ''}</p>${p.tipe === 'rotasi' && (p.pp?.foto || []).length ? `<p class="small" style="margin:0"><b>Foto kegiatan perawatan dari BUMDES</b> (masuk lampiran BA PP):</p>${ppFotos(p)}` : ''}<button class="btn block" id="aOk">Setujui dan terbitkan BA (tanda tangan elektronik)</button></div>`;
   }
   // --- admin input data lama perawatan ---
   if ((isRole('admin') || isRole('spv')) && b.layer === 'perawatan') {
@@ -448,7 +448,7 @@ function renderBlok(id) {
   on('#vStart', async () => { const no = L.selesai(id, 'rotasi').length + 1; await ins('periode', { id: uid(), blok_id: id, tipe: 'rotasi', nomor: no, vendor: 'bumdes', status: 'pelaksanaan', mulai_at: new Date().toISOString() }); toast('Perawatan dimulai.'); route(); });
   on('#vLapor', async () => laporTanam(b, p));
   on('#vTag', async () => { await vendorNewTag(b, p); route(); });
-  on('#vDone', async () => { if (!(await confirmSheet(`Nyatakan ${p.tipe === 'retensi' ? 'retensi' : 'perawatan'} di ${esc(G.blokName(b))} selesai? GL akan menerima tugas inspeksi 7 hari setelah sulam terakhir.`))) return; await upd('periode', { id: p.id }, { status: 'siap_inspeksi' }); toast('Dilaporkan selesai. Tugas inspeksi masuk ke GL.'); route(); });
+  on('#vDone', async () => { if (p.tipe === 'rotasi') return laporTanam(b, p); if (!(await confirmSheet(`Nyatakan ${p.tipe === 'retensi' ? 'retensi' : 'perawatan'} di ${esc(G.blokName(b))} selesai? GL akan menerima tugas inspeksi 7 hari setelah sulam terakhir.`))) return; await upd('periode', { id: p.id }, { status: 'siap_inspeksi' }); toast('Dilaporkan selesai. Tugas inspeksi masuk ke GL.'); route(); });
   const diajukan = () => ({ ...(p.hasil || {}), diajukan: { id: S.me.id, at: new Date().toISOString() } });
   on('#vSulamDone', async () => {
     if (p.hasil?.v2 && p.tipe === 'retensi') {
@@ -518,19 +518,21 @@ async function batalSelesai(b, p) {
     });
   });
 }
-const ppFotos = p => (p.pp?.foto || []).length ? `<div class="grid2">${p.pp.foto.map((f, i) => `<figure style="margin:0"><img data-ppfoto="${esc(f)}" alt="${esc(G.PP_FOTO[i])}" style="width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:8px;background:var(--sunk)"><figcaption class="small">${esc(G.PP_FOTO[i])}</figcaption></figure>`).join('')}</div>` : '';
+const ppFotos = p => (p.pp?.foto || []).length ? `<div class="grid2">${p.pp.foto.map((f, i) => `<figure style="margin:0"><img data-ppfoto="${esc(f)}" alt="${esc(G.ppFotoLbl(p)[i])}" style="width:100%;aspect-ratio:4/3;object-fit:cover;border-radius:8px;background:var(--sunk)"><figcaption class="small">${esc(G.ppFotoLbl(p)[i])}</figcaption></figure>`).join('')}</div>` : '';
 // ExDAS: penanaman selesai → jumlah tertanam + 4 foto kegiatan → kirim BA PP ke Suptend
+// BUMDES: perawatan rotasi selesai → 4 foto kegiatan (syarat sama dengan BA PP ExDAS) → GL menginspeksi
 async function laporTanam(b, p) {
   if (p.tipe === 'cek1' && !p.kirim_selesai) return toast('Menunggu GL Nursery menyatakan semua bibit dan bahan sudah terkirim.', 3500);
-  const stok = L.stokTampung(b.id); const foto = [null, null, null, null], meta = [null, null, null, null];
+  const rawat = p.tipe === 'rotasi', FL = G.ppFotoLbl(p);
+  const stok = rawat ? {} : L.stokTampung(b.id); const foto = [null, null, null, null], meta = [null, null, null, null];
   // pengajuan ulang setelah dibatalkan: foto pengajuan sebelumnya dipakai lagi (bisa diganti)
   const prev = (p.pp?.batal || []).slice(-1)[0], prevBA = prev?.ba_id && S.ba.find(a => a.id === prev.ba_id);
   const prevN = prev ? (prev.foto || []).filter(Boolean).length || (prevBA?.data?.foto || []).filter(f => f?.src).length : 0;
-  sheet(`<form class="stack" id="lt"><h2>BA Penyelesaian Pekerjaan</h2><p class="small" style="margin:0">Isi jumlah bibit yang benar-benar tertanam per jenis. Sisa yang tidak tertanam dikembalikan lewat tombol Kembalikan ke nursery.</p>
+  sheet(`<form class="stack" id="lt"><h2>${rawat ? 'Perawatan rotasi ' + p.nomor + ' selesai' : 'BA Penyelesaian Pekerjaan'}</h2><p class="small" style="margin:0">${rawat ? 'Lampirkan 4 foto kegiatan perawatan di blok ini. Foto ini masuk ke lampiran BA Penyelesaian Pekerjaan perawatan.' : 'Isi jumlah bibit yang benar-benar tertanam per jenis. Sisa yang tidak tertanam dikembalikan lewat tombol Kembalikan ke nursery.'}</p>
     ${Object.entries(stok).map(([k, v]) => `<label class="f" for="lt-${k}">${esc(S.jenisMap[k]?.nama)} <small>diterima di lapangan ${fmt(v)}</small><input type="number" min="0" max="${v}" id="lt-${k}" value="${v}" inputmode="numeric"></label>`).join('')}
-    <div class="sec"><h3>4 foto kegiatan <small class="muted">wajib, lokasi harus di dalam blok</small></h3>${prevN ? `<p class="small" style="margin:0 0 6px;color:var(--ok)">Foto dari pengajuan sebelumnya (yang dibatalkan) sudah dipasang. Tekan kotaknya bila ingin mengganti.</p>` : ''}<p class="note" style="margin:0">Paling mudah: tekan tiap kotak lalu pilih <b>Kamera</b> saat berada di dalam blok. Lokasi diambil dari GPS HP dan dicetak di foto. Foto dari <b>Galeri</b> juga bisa: bila lokasi di foto tidak terbaca, dipakai lokasi HP saat memilih, jadi pilih selagi masih di blok.</p><div class="grid2">${G.PP_FOTO.map((l, i) => `<button type="button" class="btn ghost" data-pf="${i}" style="flex-direction:column;min-height:110px;padding:6px"><span id="pfi-${i}" class="small muted">+ foto</span><b class="small">${esc(l)}</b></button>`).join('')}</div></div>
-    <p class="note">Peta blok dilampirkan otomatis. Setelah dikirim, Suptend menyetujui BA PP, lalu GL owner menginspeksi 2 minggu setelah disetujui.</p>
-    <p class="err" id="ltErr" hidden></p><div class="grid2"><button type="button" class="btn ghost" data-close>Batal</button><button class="btn" type="submit">Kirim BA PP</button></div></form>`, (box, close) => {
+    <div class="sec"><h3>4 foto kegiatan <small class="muted">wajib, lokasi harus di dalam blok</small></h3>${prevN ? `<p class="small" style="margin:0 0 6px;color:var(--ok)">Foto dari pengajuan sebelumnya (yang dibatalkan) sudah dipasang. Tekan kotaknya bila ingin mengganti.</p>` : ''}<p class="note" style="margin:0">Paling mudah: tekan tiap kotak lalu pilih <b>Kamera</b> saat berada di dalam blok. Lokasi diambil dari GPS HP dan dicetak di foto. Foto dari <b>Galeri</b> juga bisa: bila lokasi di foto tidak terbaca, dipakai lokasi HP saat memilih, jadi pilih selagi masih di blok.</p><div class="grid2">${FL.map((l, i) => `<button type="button" class="btn ghost" data-pf="${i}" style="flex-direction:column;min-height:110px;padding:6px"><span id="pfi-${i}" class="small muted">+ foto</span><b class="small">${esc(l)}</b></button>`).join('')}</div></div>
+    <p class="note">${rawat ? 'Setelah dikirim, GL menerima tugas inspeksi 7 hari setelah sulam terakhir. BA Penyelesaian Pekerjaan dan BA Keberhasilan Penilaian terbit setelah hasil inspeksi disetujui.' : 'Peta blok dilampirkan otomatis. Setelah dikirim, Suptend menyetujui BA PP, lalu GL owner menginspeksi 2 minggu setelah disetujui.'}</p>
+    <p class="err" id="ltErr" hidden></p><div class="grid2"><button type="button" class="btn ghost" data-close>Batal</button><button class="btn" type="submit">${rawat ? 'Perawatan selesai' : 'Kirim BA PP'}</button></div></form>`, (box, close) => {
     const er = box.querySelector('#ltErr'), err = m => { er.textContent = m; er.hidden = false; };
     if (prev) (async () => {
       for (let i = 0; i < 4; i++) {
@@ -545,7 +547,7 @@ async function laporTanam(b, p) {
       }
     })();
     box.querySelectorAll('[data-pf]').forEach(btn => btn.addEventListener('click', async () => {
-      const i = +btn.dataset.pf; const got = await pickPhotoGeo({ title: 'Foto ' + G.PP_FOTO[i], label: `${G.blokName(b)} · ${G.PP_FOTO[i]}` }); if (!got) return; const { blob, exif } = got;
+      const i = +btn.dataset.pf; const got = await pickPhotoGeo({ title: 'Foto ' + FL[i], label: `${G.blokName(b)} · ${FL[i]}` }); if (!got) return; const { blob, exif } = got;
       if (exif.lat == null) return toast('Lokasi tidak terbaca. Nyalakan GPS/lokasi HP dan izinkan aplikasi memakai lokasi, lalu ambil foto lewat Kamera di dalam blok.', 6500);
       if (!inBlok(b.geom, exif.lon, exif.lat, 30)) return toast(exif.src === 'hp' ? `Posisi HP sekarang (${exif.lat.toFixed(5)}, ${exif.lon.toFixed(5)}) di luar blok ${G.blokName(b)}. ${got.cam ? 'Ambil foto saat berada di dalam blok.' : 'Foto galeri ini tidak membawa lokasi, jadi dipakai posisi HP: pilih fotonya saat berada di dalam blok, atau pakai Kamera.'}` : `Lokasi foto (${exif.lat.toFixed(5)}, ${exif.lon.toFixed(5)}) di luar blok ${G.blokName(b)}. Pilih foto yang diambil di dalam blok.`, 7000);
       if (exif.time && p.mulai_at && exif.time.slice(0, 10) < G.tglWIB(p.mulai_at)) return toast(`Foto diambil ${tgl(exif.time)}, sebelum pekerjaan blok ini dimulai (${tgl(p.mulai_at)}).`, 5500);
@@ -556,9 +558,14 @@ async function laporTanam(b, p) {
     box.querySelector('#lt').addEventListener('submit', async e => {
       e.preventDefault(); const rows = [];
       for (const [k, v] of Object.entries(stok)) { const x = Number(box.querySelector('#lt-' + k).value); if (!(x >= 0) || x > v) return err(`Jumlah ${S.jenisMap[k]?.nama} harus 0–${v}.`); if (x > 0) rows.push({ blok_id: b.id, jenis: k, tipe: 'tanam', n: x, oleh: S.me.id }); }
-      if (!rows.length) return err('Belum ada bibit yang tertanam.');
-      const miss = G.PP_FOTO.filter((l, i) => !foto[i]); if (miss.length) return err('Foto belum lengkap: ' + miss.join(', ') + '.');
+      if (!rawat && !rows.length) return err('Belum ada bibit yang tertanam.');
+      const miss = FL.filter((l, i) => !foto[i]); if (miss.length) return err('Foto belum lengkap: ' + miss.join(', ') + '.');
       const sb = box.querySelector('button[type=submit]'); sb.disabled = true;
+      if (rawat) {
+        try { await upd('periode', { id: p.id }, { status: 'siap_inspeksi', vendor_selesai_at: new Date().toISOString(), pp: { foto, meta, diajukan_at: new Date().toISOString(), oleh: S.me.id } }); close(); toast('Perawatan dilaporkan selesai. Tugas inspeksi masuk ke GL.'); route(); }
+        catch (x) { sb.disabled = false; err(x.message); }
+        return;
+      }
       try {
         await ins('tampung_log', rows);
         await upd('periode', { id: p.id }, { status: 'pp_diajukan', pp: { foto, meta, diajukan_at: new Date().toISOString(), oleh: S.me.id } });

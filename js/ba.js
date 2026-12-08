@@ -113,12 +113,15 @@ export async function approvePeriode(p) {
     const sesiList = S.sesi.filter(s => s.periode_id === p.id && s.selesai_at);
     const items = sesiList.flatMap(s => (s.foto || []).map(path => { const ts = +(/-(\d{12,})\./.exec(path)?.[1] || 0); const near = (s.track || []).reduce((best, q) => !best || Math.abs(q[3] - ts) < Math.abs(best[3] - ts) ? q : best, null); return { path, label: 'Foto inspeksi', at: ts ? new Date(ts).toISOString() : null, lat: near?.[1], lon: near?.[0] }; }));
     const fotos = await archivePhotos(items);
-    const base = { ...baseData(p, b), ...signers(p), sesi: sesiList.map(s => s.id), foto: fotos.map(({ path, ...x }) => x), ...(v2 ? { v2: true, termin: p.tipe === 'cek1' ? { ke: 1, persen: 75 } : { ke: 2, persen: 25 } } : {}) };
+    // BUMDES: 4 foto kegiatan perawatan dari vendor → lampiran BA Penyelesaian Pekerjaan
+    const ppItems = p.vendor === 'bumdes' ? (p.pp?.foto || []).map((path, i) => path && ({ path, label: G.ppFotoLbl(p)[i], ...(p.pp?.meta?.[i] || {}) })).filter(Boolean) : [];
+    const fotoPP = ppItems.length ? await archivePhotos(ppItems) : [];
+    const base = { ...baseData(p, b), ...signers(p), sesi: sesiList.map(s => s.id), foto: fotos.map(({ path, ...x }) => x), ...(fotoPP.length ? { foto_pp: fotoPP.map(({ path, ...x }) => x) } : {}), ...(v2 ? { v2: true, termin: p.tipe === 'cek1' ? { ke: 1, persen: 75 } : { ke: 2, persen: 25 } } : {}) };
     const ids = await issue(p, b, jenis, base);
     // retensi ExDAS baru: bila masih ada tanaman mati, vendor menyulam dulu (status sulam_gl) sebelum pekerjaan ditutup
     const sisa = v2 && p.tipe === 'retensi' ? L.openBlok(b.id).length : 0;
     await upd('periode', { id: p.id }, sisa ? { status: 'sulam_gl', hasil: { ...(p.hasil || {}), ba_id: ids[0] } } : { status: 'selesai' }, { offline: false });
-    const paths = items.map(x => x.path); if (paths.length) { await SB.remove('foto', paths).catch(() => {}); for (const s of sesiList) await upd('sesi', { id: s.id }, { foto: [] }, { offline: false }).catch(() => {}); }
+    const paths = [...items, ...ppItems].map(x => x.path); if (paths.length) { await SB.remove('foto', paths).catch(() => {}); for (const s of sesiList) await upd('sesi', { id: s.id }, { foto: [] }, { offline: false }).catch(() => {}); }
     if (p.tipe === 'cek1') await ins('periode', { id: uid(), blok_id: b.id, tipe: 'retensi', nomor: 1, vendor: 'exdas', status: 'pelaksanaan', mulai_at: new Date().toISOString(), ...(v2 ? { hasil: { v2: true } } : {}) });
     if (p.tipe === 'retensi' && !sisa) await upd('blok', { id: b.id }, { tgl_tanam: G.today(), layer: 'perawatan', asal_bastl: true }); // penanaman closed: blok diserahkan ke perawatan BUMDES
     if (p.tipe === 'rotasi') await upd('blok', { id: b.id }, { tgl_rotasi_terakhir: G.today() });
@@ -230,10 +233,10 @@ function mapSVG(d, tags, tracks) {
 }
 const fotoGrid = list => `<div class="fotos">${list.map(f => `<figure>${f.src ? `<img src="${f.src}" alt="${esc(f.label || 'Foto')}">` : f.path ? `<img data-foto="${esc(f.path)}" alt="${esc(f.label || 'Foto')}">` : '<div class="small">foto tidak tersedia</div>'}<figcaption>${esc(f.label || '')}${f.at ? ' · ' + tgl(f.at) + ' ' + jam(f.at) : ''}${f.lat ? ` · ${(+f.lat).toFixed(6)}, ${(+f.lon).toFixed(6)}` : ''}</figcaption></figure>`).join('')}</div>`;
 function lampiranPP(a) {
-  const d = a.data; const qrTxt = `${a.nomor}|${d.blok.nama}|PP|${a.id}`;
+  const d = { ...a.data, foto: a.data.foto_pp || a.data.foto }; const rawat = d.periode?.tipe === 'rotasi'; const qrTxt = `${a.nomor}|${d.blok.nama}|PP|${a.id}`;
   return `<div class="doc pgbreak">${kop()}<h4>LAMPIRAN</h4><p class="nomor">${esc(a.nomor)}</p>
     <p style="margin:0 0 6px"><b>1. Peta blok dan lokasi foto</b></p>${mapSVG(d, (d.foto || []).filter(f => f.lon).map(f => ({ lon: f.lon, lat: f.lat, status: 'foto' })), [])}${(d.foto || []).some(f => f.lon) ? '<p class="small" style="font-family:Arial;font-size:10px;margin:4px 0"><span style="color:#7B3FA0">●</span> lokasi foto kegiatan (GPS foto)</p>' : ''}
-    <p style="margin:10px 0 4px"><b>2. Foto kegiatan penanaman</b></p>${d.foto?.length ? fotoGrid(d.foto) : '<p class="small">Tidak ada foto.</p>'}
+    <p style="margin:10px 0 4px"><b>2. Foto kegiatan ${rawat ? 'perawatan' : 'penanaman'}</b></p>${d.foto?.length ? fotoGrid(d.foto) : '<p class="small">Tidak ada foto.</p>'}
     <div style="display:flex;gap:12px;align-items:center;margin-top:12px"><div id="baqr" data-qr="${esc(qrTxt)}"></div><p class="small" style="font-family:Arial;font-size:10px;margin:0">Kode verifikasi dokumen<br>${esc(a.nomor)}<br>ID ${esc(a.id)}</p></div></div>`;
 }
 const DAYC = ['#1F6FB5', '#D9822B', '#7B3FA0', '#2A9D8F', '#C2185B', '#6D4C41', '#455A64'];
@@ -274,7 +277,7 @@ export function renderBA(id, shell) {
       ${!d.esign && (admin || isRole('spv', 'admrek')) && a.scan_path && !a.confirmed_at ? `<button class="btn block" id="bConf">${kp ? 'Konfirmasi scan & hapus foto asli inspeksi' : 'Konfirmasi scan'}</button>` : ''}
       <p class="note">${d.esign ? `Ditandatangani secara elektronik oleh semua pihak, disetujui ${esc(nm(d.approver?.id))} ${tgl(d.approver?.at)} ${jam(d.approver?.at)} WIB. Keaslian dapat dicek lewat kode QR di lampiran.` : `Cetak, tanda tangan basah semua pihak, lalu unggah scan-nya.${kp ? ' Setelah admin konfirmasi, 4 foto inspeksi asli dihapus permanen.' : ''}`}</p></div>
     <div class="doc">${kop()}<h4>${judul(a)}</h4><p class="nomor">Nomor: ${esc(a.nomor)}</p>${a.jenis === 'SO' ? bodySO(a, ttdBox) : kp ? bodyKP(a) : bodyPP(a)}${d.esign && a.sidik ? `<p class="sidik">Sidik dokumen <b>${esc(a.sidik)}</b> · scan QR tanda tangan untuk memeriksa keaslian. Sidik di halaman verifikasi harus sama dengan yang tercetak di sini.</p>` : ''}</div>
-    ${a.jenis === 'SO' ? '' : kp ? lampiran(a) : d.foto ? lampiranPP(a) : ''}</div>`);
+    ${a.jenis === 'SO' ? '' : kp ? lampiran(a) : d.foto_pp || d.foto ? lampiranPP(a) : ''}</div>`);
   $('#bPrint').addEventListener('click', () => window.print());
   $$('.sigqr').forEach(el => { if (window.QRCode) new window.QRCode(el, { text: el.dataset.qr, width: 160, height: 160, correctLevel: window.QRCode.CorrectLevel.M }); });
   const qr = $('#baqr'); if (qr && window.QRCode) new window.QRCode(qr, { text: qr.dataset.qr, width: 84, height: 84, correctLevel: window.QRCode.CorrectLevel.M });
