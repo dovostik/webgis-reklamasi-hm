@@ -48,6 +48,7 @@ export async function joinSesi(payload) {
   lsSet(agKey(s.id), id); lsSet('hm-nama-anggota', nama);
   toast('Bergabung. Kerjakan area warna Anda di peta.'); location.hash = '#sesi/' + s.id;
 }
+const timCfg = s => { try { return JSON.parse(localStorage.getItem('hm-tim-' + s.id) || 'null') || {}; } catch (e) { return {}; } };
 // QR "Tambah anggota": berisi sesi, kode, nama blok, kotak area, jumlah orang, nomor jalur, dan daftar jenis
 // supaya HP crew bisa bergabung tanpa login dan tanpa sinyal
 function qrSheet(s, rerender) {
@@ -55,24 +56,28 @@ function qrSheet(s, rerender) {
   const pts = []; const walk = c => Array.isArray(c[0]) ? c.forEach(walk) : pts.push(c); if (b?.geom) walk(b.geom.coordinates);
   const bb = pts.length ? [Math.min(...pts.map(x => x[0])), Math.min(...pts.map(x => x[1])), Math.max(...pts.map(x => x[0])), Math.max(...pts.map(x => x[1]))].map(v => +v.toFixed(6)) : null;
   const ZK = 'hm-tim-' + s.id; let cfg; try { cfg = JSON.parse(localStorage.getItem(ZK) || 'null'); } catch (e) { cfg = null; }
-  cfg = cfg || { n: Math.max(2, anggota(s).length + 2), z: anggota(s).length + 2 };
+  cfg = { n: Math.max(2, anggota(s).length + 2), z: anggota(s).length + 2, awas: false, ...(cfg || {}) };
+  const z0 = () => cfg.awas ? 1 : 2, maxN = () => cfg.awas ? 7 : 8;
   const jenis = S.jenisAktif.map(j => [j.kode, j.nama, j.tipe === 'pionir' ? 1 : 0]);
   sheet(`<div class="stack" style="align-items:center;text-align:center"><h2>Tambah anggota tim</h2><p class="small" style="margin:0">Di HP crew: buka aplikasi → layar masuk → <b>Ikut inspeksi GL (scan QR)</b> → scan QR ini. Tidak perlu login dan <b>tidak perlu sinyal</b>.</p>
-    <div class="grid2" style="width:100%"><label class="f" for="qrN">Jumlah orang (termasuk GL)<input id="qrN" type="number" min="2" max="8" inputmode="numeric" value="${cfg.n}"></label><label class="f" for="qrZ">QR untuk jalur<select id="qrZ"></select></label></div>
+    <label style="display:flex;gap:10px;align-items:center;font-weight:600;align-self:stretch;text-align:left"><input type="checkbox" id="qrAw" ${cfg.awas ? 'checked' : ''} style="width:22px;height:22px;min-height:0;flex:none;margin:0"> GL hanya mengawasi (tidak menyapu jalur)</label>
+    <div class="grid2" style="width:100%"><label class="f" for="qrN"><span id="qrNL">Jumlah orang (termasuk GL)</span><input id="qrN" type="number" min="1" max="8" inputmode="numeric" value="${cfg.n}"></label><label class="f" for="qrZ">QR untuk jalur<select id="qrZ"></select></label></div>
     <div id="qrS" style="background:#fff;padding:10px;border-radius:10px"></div><b id="qrL"></b>
     <button class="btn ghost block" id="qrNext">Anggota berikutnya ›</button>
-    <p class="small muted" style="margin:0">Kode ${esc(s.kode)} · tiap anggota scan QR jalurnya sendiri (jalur 1 = GL).</p><button class="btn ghost block" data-close>Tutup</button></div>`, (box, close) => {
+    <p class="small muted" style="margin:0">Kode ${esc(s.kode)} · tiap anggota scan QR jalurnya sendiri. Jalur 1 = GL, kecuali GL hanya mengawasi.</p><button class="btn ghost block" data-close>Tutup</button></div>`, (box, close) => {
     const q = x => box.querySelector(x);
-    const opts = () => { const n = Math.min(8, Math.max(2, +q('#qrN').value || 2)); q('#qrZ').innerHTML = Array.from({ length: n - 1 }, (_, i) => `<option value="${i + 2}" ${i + 2 === cfg.z ? 'selected' : ''}>Jalur ${i + 2}</option>`).join(''); if (cfg.z > n) cfg.z = 2; q('#qrZ').value = cfg.z; };
+    const opts = () => { cfg.awas = q('#qrAw').checked; q('#qrNL').textContent = cfg.awas ? 'Jumlah crew yang menyapu' : 'Jumlah orang (termasuk GL)'; const n = Math.min(maxN(), Math.max(z0(), +q('#qrN').value || z0())); q('#qrN').value = n;
+      q('#qrZ').innerHTML = Array.from({ length: n - z0() + 1 }, (_, i) => `<option value="${i + z0()}">Jalur ${i + z0()}</option>`).join(''); if (cfg.z > n || cfg.z < z0()) cfg.z = z0(); q('#qrZ').value = cfg.z; };
     const draw = async () => {
-      cfg.n = Math.min(8, Math.max(2, +q('#qrN').value || 2)); cfg.z = +q('#qrZ').value || 2; try { localStorage.setItem(ZK, JSON.stringify(cfg)); } catch (e) {}
+      cfg.n = Math.min(maxN(), Math.max(z0(), +q('#qrN').value || z0())); cfg.z = +q('#qrZ').value || z0(); try { localStorage.setItem(ZK, JSON.stringify(cfg)); } catch (e) {}
       const txt = await encodeSesiQR({ s: s.id, k: s.kode, b: G.blokName(b), t: s.tipe, pt: p?.tipe, g: S.me.nama, z: cfg.z, n: cfg.n, bb, j: jenis });
       const el = q('#qrS'); if (!el) return; el.innerHTML = ''; if (window.QRCode) new window.QRCode(el, { text: txt, width: 260, height: 260, correctLevel: window.QRCode.CorrectLevel.L });
-      q('#qrL').textContent = `Jalur ${cfg.z} dari ${cfg.n}`;
+      q('#qrL').textContent = `Jalur ${cfg.z} dari ${cfg.n}${cfg.awas ? ' · GL mengawasi' : ''}`;
     };
     opts(); draw();
     q('#qrN').addEventListener('change', () => { opts(); draw(); }); q('#qrZ').addEventListener('change', draw);
-    q('#qrNext').addEventListener('click', () => { cfg.z = cfg.z >= cfg.n ? 2 : cfg.z + 1; q('#qrZ').value = cfg.z; draw(); });
+    q('#qrAw').addEventListener('change', () => { cfg.awas = q('#qrAw').checked; q('#qrN').value = Math.max(1, cfg.awas ? cfg.n - 1 : cfg.n + 1); cfg.z = z0(); opts(); draw(); });
+    q('#qrNext').addEventListener('click', () => { cfg.z = cfg.z >= cfg.n ? z0() : cfg.z + 1; q('#qrZ').value = cfg.z; draw(); });
     box.querySelector('[data-close]').addEventListener('click', () => rerender());
   });
 }
@@ -165,7 +170,11 @@ export function renderSesi(id, shell) {
   if (!s) { shell('Sesi', '', '<p class="muted">Sesi tidak ditemukan.</p>'); return; }
   const p = S.periode.find(x => x.id === s.periode_id); const b = S.blokMap[s.blok_id];
   const lead = isLead(s), ag = myAg(s), mine = lead || !!ag;
-  const tim = anggota(s); const myZ = ag ? tim.findIndex(x => x.id === ag.id) + 1 : 0;
+  const tim = anggota(s); const cfgT = timCfg(s), awas = !!cfgT.awas;
+  // nomor jalur: dari QR (zona) bila ada; GL = jalur 1 kecuali GL hanya mengawasi
+  const zi = a => (a.zona ? a.zona : (awas ? tim.indexOf(a) + 1 : tim.indexOf(a) + 2)) - 1;
+  const nZ = Math.max(awas ? 1 : 2, cfgT.n || 0, awas ? tim.length : tim.length + 1, ...tim.map(a => a.zona || 0));
+  const myZ = ag ? zi(tim.find(x => x.id === ag.id) || ag) : (awas ? -1 : 0);
   const evs = S.tag_event.filter(e => e.sesi_id === s.id);
   const dead = new Set(evs.filter(e => e.tipe === 'mati').map(e => e.tag_id));
   const hidup = new Set(evs.filter(e => e.tipe === 'hidup').map(e => e.tag_id));
@@ -180,9 +189,9 @@ export function renderSesi(id, shell) {
     ${mine ? `<button class="btn big block" id="sScan">Scan tag</button>` : ''}
     <div class="tiles"><div class="tile"><span>Mati di sesi ini</span><b>${dead.size}</b><span>${verif ? 'dari ' + glTags.length + ' tag GL' : 'tag GL baru + tag lama'}</span></div><div class="tile"><span>Hidup / closed</span><b>${hidup.size}</b><span>dinilai di sesi ini</span></div></div>
     <div class="map short" id="smap"></div>
-    ${lead || tim.length ? `<div class="card stack"><div class="row between"><h2>Tim inspeksi (${tim.length + 1} orang)</h2>${lead ? '<button class="btn ghost sm" id="tmRf">Perbarui</button>' : ''}</div>
-      <div class="list"><div class="item"><i class="sw" style="background:${ZC[0]};width:14px;height:14px;border-radius:3px;flex:none"></i><div class="grow"><b>${esc(nm(s.oleh))} (ketua)</b><span>jalur 1 · ${evs.filter(e => !e.anggota_id).length} catatan</span></div></div>
-      ${tim.map((a, i) => `<div class="item"><i class="sw" style="background:${ZC[(i + 1) % ZC.length]};width:14px;height:14px;border-radius:3px;flex:none"></i><div class="grow"><b>${esc(a.nama)}</b><span>jalur ${i + 2} · ${evs.filter(e => e.anggota_id === a.id).length} catatan · ${(a.track || []).length} titik jejak</span></div>${a.selesai_at ? '<span class="pill s-ok">Selesai</span>' : lead ? `<button class="btn ghost sm" data-agx="${a.id}">Tandai selesai</button>` : '<span class="pill s-pend">Bekerja</span>'}${lead ? `<button class="btn ghost sm" data-agbatal="${a.id}" style="color:var(--bad);border-color:var(--bad);margin-left:6px">Batalkan</button>` : ''}</div>`).join('')}</div>
+    ${lead || tim.length ? `<div class="card stack"><div class="row between"><h2>Tim inspeksi (${tim.length + 1} orang${awas ? ', GL mengawasi' : ''})</h2>${lead ? '<button class="btn ghost sm" id="tmRf">Perbarui</button>' : ''}</div>
+      <div class="list"><div class="item"><i class="sw" style="background:${ZC[0]};width:14px;height:14px;border-radius:3px;flex:none"></i><div class="grow"><b>${esc(nm(s.oleh))} (ketua)</b><span>${awas ? 'pengawas, tidak menyapu jalur' : 'jalur 1'} · ${evs.filter(e => !e.anggota_id).length} catatan</span></div></div>
+      ${tim.map(a => `<div class="item"><i class="sw" style="background:${ZC[zi(a) % ZC.length]};width:14px;height:14px;border-radius:3px;flex:none"></i><div class="grow"><b>${esc(a.nama)}</b><span>jalur ${zi(a) + 1} · ${evs.filter(e => e.anggota_id === a.id).length} catatan · ${(a.track || []).length} titik jejak</span></div>${a.selesai_at ? '<span class="pill s-ok">Selesai</span>' : lead ? `<button class="btn ghost sm" data-agx="${a.id}">Tandai selesai</button>` : '<span class="pill s-pend">Bekerja</span>'}${lead ? `<button class="btn ghost sm" data-agbatal="${a.id}" style="color:var(--bad);border-color:var(--bad);margin-left:6px">Batalkan</button>` : ''}</div>`).join('')}</div>
       ${lead ? '<div class="grid2"><button class="btn" id="tmAdd">Tambah anggota (QR)</button><button class="btn ghost" id="tmGet">Terima data anggota (scan QR)</button></div><p class="note" style="margin:0">Anggota hanya mencatat di lapangan. Menutup sesi dan mengajukan BA tetap dari akun GL.</p>' : ''}</div>` : ''}
     ${verif ? `<div class="card stack"><h2>Tag GL yang diverifikasi</h2><div class="list">${glTags.map(t => { const d = dead.has(t.id), h = hidup.has(t.id); return `<a class="item" href="#" data-tag="${esc(t.id)}"><span class="tagid">${esc(t.id.slice(-6))}</span><div class="grow"><b>${d ? 'Mati lagi' : h ? 'Hidup' : 'Belum dinilai'}</b><span>${esc(G.JALUR(t.jalur))} · ${esc(G.KONDLBL[t.kondisi])}</span></div><span class="pill ${d ? 's-bad' : h ? 's-ok' : 's-idle'}">${d ? 'mati' : h ? 'hidup' : '–'}</span></a>`; }).join('')}</div></div>` : ''}
     <div class="card stack"><div class="row between"><h2>Foto kegiatan</h2><span class="small muted">${foto.length}/4 wajib</span></div><div class="photos">${[0, 1, 2, 3].map(i => `<button class="ph" data-ph="${i}" type="button" ${lead ? '' : 'disabled'} aria-label="Foto ${i + 1}">${foto[i] ? `<img data-src="${esc(foto[i])}" alt="Foto ${i + 1}">` : '+ foto'}</button>`).join('')}</div><p class="note">Ambil langsung dari kamera. Foto asli dihapus setelah scan BA bertanda tangan dikonfirmasi admin.</p></div>
@@ -194,9 +203,9 @@ export function renderSesi(id, shell) {
   $$('img[data-src]').forEach(async im => { try { im.src = await fileUrl('foto', im.dataset.src); } catch (e) {} });
   // peta
   const map = newMap($('#smap')); const gj = window.L.geoJSON(b.geom, { style: { color: '#fff', weight: 2, fillOpacity: .08 } }).addTo(map); map.fitBounds(gj.getBounds(), { padding: [10, 10] });
-  if (lead || tim.length) { const zs = zones(b, tim.length + 1); zs.forEach((z, i) => window.L.rectangle(z, { color: ZC[i % ZC.length], weight: i === myZ ? 2.5 : 1, fillOpacity: i === myZ ? .18 : .06, dashArray: i === myZ ? null : '4 4', interactive: false }).addTo(map)); }
-  if (lead || ag) { if (ag) window.L.polyline((s.track || []).map(x => [x[1], x[0]]), { color: ZC[0], weight: 2, opacity: .6 }).addTo(map); tim.filter(a => !ag || a.id !== ag.id).forEach(a => { const i = tim.indexOf(a) + 1; window.L.polyline((a.track || []).map(x => [x[1], x[0]]), { color: ZC[i % ZC.length], weight: 2, opacity: .7 }).addTo(map); }); }
-  const line = window.L.polyline(track.map(x => [x[1], x[0]]), { color: ZC[myZ % ZC.length], weight: 3 }).addTo(map);
+  if (lead || tim.length) { const zs = zones(b, nZ); zs.forEach((z, i) => window.L.rectangle(z, { color: ZC[i % ZC.length], weight: i === myZ ? 2.5 : 1, fillOpacity: i === myZ ? .18 : .06, dashArray: i === myZ ? null : '4 4', interactive: false }).addTo(map)); }
+  if (lead || ag) { if (ag) window.L.polyline((s.track || []).map(x => [x[1], x[0]]), { color: ZC[0], weight: 2, opacity: .6 }).addTo(map); tim.filter(a => !ag || a.id !== ag.id).forEach(a => { const i = zi(a); window.L.polyline((a.track || []).map(x => [x[1], x[0]]), { color: ZC[i % ZC.length], weight: 2, opacity: .7 }).addTo(map); }); }
+  const line = window.L.polyline(track.map(x => [x[1], x[0]]), { color: myZ < 0 ? '#ffffff' : ZC[myZ % ZC.length], weight: 3 }).addTo(map);
   S.tag.filter(t => t.blok_id === b.id && t.lat && (!verif || t.sumber === 'gl')).forEach(t => window.L.circleMarker([t.lat, t.lon], { radius: 6, color: '#fff', weight: 1.5, fillColor: dead.has(t.id) ? '#E0473B' : hidup.has(t.id) ? '#2F8A57' : tagColor(t), fillOpacity: 1 }).on('click', () => tagSheet(t.id, s)).addTo(map));
   locateControl(map);
   $$('[data-tag]').forEach(a => a.addEventListener('click', e => { e.preventDefault(); tagSheet(a.dataset.tag, s); }));
