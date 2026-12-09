@@ -3,7 +3,7 @@
 // Mencatat: semua scan tag disimpan di HP. Selesai: data diserahkan ke GL lewat QR (HP GL yang mengirim ke server),
 // atau terkirim langsung dari HP crew bila sempat dapat sinyal.
 import { SB } from './sb.js';
-import { $, toast, sheet, confirmSheet, GPS, dist, waitGPS, scanQR, newMap, locateControl, uid } from './core.js';
+import { $, toast, sheet, confirmSheet, GPS, dist, waitGPS, scanQR, newMap, locateControl, uid, scanInfo, takeManual, konfirmTagManual } from './core.js';
 import { encodeParts, parseSesiQR, isSesiQR } from './timqr.js';
 import * as G from './logic.js';
 const { esc, fmt, tgl, jam } = G;
@@ -100,6 +100,7 @@ export function renderTamu(appEl) {
     <div class="map short" id="tmMap"></div>
     <p class="small muted" style="margin:0">Kotak warna = pembagian area tim (${nZ} orang). Area Anda bergaris tebal. Titik: <span style="color:#E0473B">●</span> mati · <span style="color:#2F8A57">●</span> hidup · <span style="color:#F2994A">●</span> tag mati lama · <span style="color:#F2C94C">●</span> disulam.</p>
     ${(st.gagal || []).length ? `<div class="card stack"><h2>Ditolak server</h2><ul class="small" style="margin:0;padding-left:18px">${st.gagal.slice(-8).reverse().map(g => `<li>${esc(g.tag || '')} ${esc(g.pesan || '')}</li>`).join('')}</ul></div>` : ''}
+    ${!done && st.log.some(x => ['baru', 'hidup', 'mati'].includes(x.kind)) ? '<button class="btn ghost block" id="tmUndo">Batalkan catatan terakhir</button>' : ''}
     <button class="btn block" id="tmQR">${done ? 'Tampilkan QR data untuk GL' : 'Serahkan data ke GL (QR)'}</button>
     ${!done ? '<button class="btn ghost block" id="tmDone">Bagian saya selesai</button>' : ''}
     <button class="btn ghost block" id="tmOut">Keluar dari mode tim</button>
@@ -129,6 +130,12 @@ export function renderTamu(appEl) {
   $('#tmSync').addEventListener('click', () => sync(false));
   const sc = $('#tmScan'); if (sc) sc.addEventListener('click', scanTag);
   $('#tmQR').addEventListener('click', qrSerah);
+  const un = $('#tmUndo'); if (un) un.addEventListener('click', async () => {
+    const x = [...st.log].reverse().find(y => ['baru', 'hidup', 'mati'].includes(y.kind)); if (!x) return;
+    if (!st.q.some(y => y.cid === x.cid)) return toast('Catatan itu sudah terkirim ke server. Minta GL membatalkannya dari sesi inspeksi.', 5000);
+    if (!(await confirmSheet(`Batalkan catatan ${esc(x.kind === 'baru' ? 'tag baru (mati)' : x.kind)} untuk ${esc(x.tag)}?`, 'Batalkan catatan', true))) return;
+    st.q = st.q.filter(y => y.cid !== x.cid); st.log = st.log.filter(y => y.cid !== x.cid); save(); toast('Catatan dibatalkan. Scan ulang tag yang benar.'); renderTamu();
+  });
   const dn = $('#tmDone'); if (dn) dn.addEventListener('click', async () => {
     if (!(await confirmSheet('Bagian Anda sudah selesai disapu? Setelah ini Anda tidak bisa mencatat lagi dan tinggal menyerahkan data ke GL.', 'Selesai'))) return;
     const x = { cid: uid(), kind: 'selesai', track: st.track, client_at: new Date().toISOString() }; st.q.push(x); st.log.push(x); st.selesai = true; save();
@@ -186,7 +193,7 @@ async function tagBaru(id, verif) {
   if (verif) return toast('Verifikasi hanya untuk tag GL periode ini.');
   const pos = await waitGPS(6, 'Kunci posisi tag ' + id); if (!pos) return;
   const f = await deadForm(id, pos); if (!f) return;
-  antre({ kind: 'baru', tag: id, lon: pos.lon, lat: pos.lat, acc: Math.round(pos.acc * 10) / 10, low: !!pos.low, ...f });
+  antre({ kind: 'baru', tag: id, lon: pos.lon, lat: pos.lat, acc: Math.round(pos.acc * 10) / 10, low: !!pos.low, ...f, ...takeManual(id) });
   toast(`Tag ${id} tersimpan di HP.`); paint();
 }
 function nilaiSheet(id, t) {
@@ -194,7 +201,7 @@ function nilaiSheet(id, t) {
     ${t ? `<dl class="kv"><dt>Jalur</dt><dd>${esc(G.JALUR(t.jalur))}</dd><dt>Kondisi</dt><dd>${esc(G.KONDLBL[t.kondisi] || '–')}</dd></dl>` : '<p class="small" style="margin:0">Data tag ini belum ada di HP (belum pernah dapat sinyal). Penilaian dicek GL saat data diserahkan.</p>'}
     <div class="grid2"><button class="btn" id="tmH" ${t?.status === 'mati' ? 'disabled' : ''}>Hidup</button><button class="btn bad" id="tmM">Mati</button></div>
     ${t?.status === 'mati' ? '<p class="note">Tag ini masih berstatus mati (belum disulam), otomatis dihitung mati.</p>' : ''}<button class="btn ghost block" data-close>Tutup</button></div>`, (box, close) => {
-    const go = kind => { const p = GPS.pos; antre({ kind, tag: id, lon: p?.lon, lat: p?.lat, acc: p?.acc }); close(); toast(`${id} ${kind}, tersimpan di HP.`); paint(); };
+    const go = kind => { const p = GPS.pos; antre({ kind, tag: id, lon: p?.lon, lat: p?.lat, acc: p?.acc, ...takeManual(id) }); close(); toast(`${id} ${kind}, tersimpan di HP.`); paint(); };
     box.querySelector('#tmH').addEventListener('click', () => go('hidup'));
     box.querySelector('#tmM').addEventListener('click', () => go('mati'));
   });
@@ -204,6 +211,13 @@ async function scanTag() {
   if (/^HM[KST][12]/.test(id)) return toast('Itu QR sesi/data, bukan tag ajir.');
   const verif = st.s.t === 'verifikasi';
   const { tags, nilai } = view(); const t = tags.get(id);
+  // nomor diketik manual: tunjukkan nomor lengkap + cek jarak ke tag (bila daftar tag blok ada di HP)
+  if (scanInfo.manual) {
+    const pos = GPS.pos, known = t && !t._hp ? t : null;
+    const jarak = known?.lat && pos ? dist({ lat: known.lat, lon: known.lon }, pos) : null;
+    const dekat = pos ? [...tags.values()].filter(x => x.lat && x.id !== id).map(x => [x.id, dist({ lat: x.lat, lon: x.lon }, pos)]).filter(x => x[1] <= 15).sort((a, b) => a[1] - b[1]).slice(0, 3).map(x => x[0]) : [];
+    if (!(await konfirmTagManual(id, { tag: known, jarak, dekat, tahu: !!st.paket }))) return;
+  }
   if (nilai.some(e => e.tag_id === id)) return toast('Tag ' + id + ' sudah dinilai di sesi ini.');
   if (t && !t._hp) {
     const umur = t.sulam_at ? G.diffDays(G.today(), G.tglWIB(t.sulam_at)) : null;

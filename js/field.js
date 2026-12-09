@@ -1,6 +1,6 @@
 // Lapangan: sesi inspeksi GL (jejak GPS, scan tag, foto), scan tag umum, sulam vendor.
 import { SB } from './sb.js';
-import { S, L, ins, upd, $, $$, toast, sheet, confirmSheet, uid, nm, GPS, dist, waitGPS, scanQR, pickPhoto, newMap, locateControl, uploadOrQueue, fileUrl, loadAll, isOnline, flush, pending, rpcOrQueue, dropOutbox } from './core.js';
+import { S, L, ins, upd, $, $$, toast, sheet, confirmSheet, uid, nm, GPS, dist, waitGPS, scanQR, pickPhoto, newMap, locateControl, uploadOrQueue, fileUrl, loadAll, isOnline, flush, pending, rpcOrQueue, dropOutbox, cekTagManual, takeManual, scanInfo } from './core.js';
 import { encodeSesiQR, parseSesiQR, isSesiQR, collector } from './timqr.js';
 import * as G from './logic.js';
 import { role, isRole, seesBlok, route, tagColor, tagItem } from './app.js';
@@ -97,7 +97,8 @@ async function terimaAnggota(s, rerender) {
   const judged = new Set(S.tag_event.filter(e => e.sesi_id === s.id).map(e => e.tag_id)), local = [], ok = [], skip = [];
   const ada = (S.sesi_anggota || []).find(a => a.id === d.a);
   local.push({ op: 'insert', t: 'sesi_anggota', rows: [{ ...(ada || {}), id: d.a, sesi_id: s.id, oleh: null, nama: d.nm, kode: d.k, track: d.tr || [], tamu: true, zona: d.z, joined_at: ada?.joined_at || now, selesai_at: d.sel ? (ada?.selesai_at || now) : ada?.selesai_at || null }] });
-  const ev = (x, tipe, jenis) => ({ id: -Math.floor(Math.random() * 1e12), tag_id: x.tag, periode_id: s.periode_id, sesi_id: s.id, tipe, jenis: jenis || null, lon: x.lon, lat: x.lat, acc: x.acc, oleh: s.oleh, client_at: x.client_at, at: now, pencatat: d.nm, anggota_id: d.a });
+  const cek = [];
+  const ev = (x, tipe, jenis) => ({ manual: !!x.manual, ket_manual: x.ket_manual || null, id: -Math.floor(Math.random() * 1e12), tag_id: x.tag, periode_id: s.periode_id, sesi_id: s.id, tipe, jenis: jenis || null, lon: x.lon, lat: x.lat, acc: x.acc, oleh: s.oleh, client_at: x.client_at, at: now, pencatat: d.nm, anggota_id: d.a });
   for (const x of d.it || []) {
     if (x.kind === 'baru') {
       if (verif) { skip.push(`${x.tag}: verifikasi tidak menerima tag baru`); continue; }
@@ -110,6 +111,7 @@ async function terimaAnggota(s, rerender) {
       if (judged.has(x.tag)) continue;
       if (verif && !(t.sumber === 'gl' && t.periode_id === p.id)) { skip.push(`${x.tag}: bukan tag GL periode ini`); continue; }
       if (x.kind === 'hidup' && t.status === 'mati') { skip.push(`${x.tag}: masih mati (belum disulam)`); continue; }
+      if (x.manual && t.lat && x.lat) { const jj = dist({ lat: t.lat, lon: t.lon }, { lat: x.lat, lon: x.lon }); if (jj > 30) cek.push(`${x.tag}: diketik manual, ${Math.round(jj)} m dari titik tag`); }
       const jn = x.kind === 'mati' ? L.events(t.id).filter(e => ['sulam', 'mati'].includes(e.tipe) && e.jenis).pop()?.jenis : null;
       local.push({ op: 'insert', t: 'tag_event', rows: [ev(x, x.kind, jn)] });
       local.push({ op: 'update', t: 'tag', match: { id: t.id }, patch: x.kind === 'hidup' ? { status: 'closed' } : { status: 'mati', sumber: 'gl', periode_id: s.periode_id } });
@@ -121,6 +123,7 @@ async function terimaAnggota(s, rerender) {
     const r = await rpcOrQueue('tim_kirim2', { p_sesi: s.id, p_kode: d.k, p_anggota: d.a, p_token: d.tk, p_nama: d.nm, p_zona: d.z || null, p_items: items }, local);
     if (r.sent) { try { await loadAll(); } catch (e) {} }
     sheet(`<div class="stack"><h2>Data ${esc(d.nm)} diterima</h2><p style="margin:0">${ok.length} penilaian tag masuk ke sesi ini${d.sel ? '; bagian anggota ini tercatat selesai' : ''}. ${r.sent ? 'Sudah terkirim ke server.' : 'Tersimpan di HP Anda, terkirim otomatis saat ada sinyal.'}</p>
+      ${cek.length ? `<div class="alert bad"><b>${cek.length} perlu dicek (kemungkinan salah ketik):</b><ul class="small" style="margin:4px 0 0;padding-left:18px">${cek.slice(0, 12).map(x => `<li>${esc(x)}</li>`).join('')}</ul><span class="small">Bila salah, minta anggota mencatat ulang lalu cek di "catatan diketik manual".</span></div>` : ''}
       ${skip.length ? `<div class="alert warn"><b>${skip.length} catatan tidak dipakai:</b><ul class="small" style="margin:4px 0 0;padding-left:18px">${skip.slice(0, 12).map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
       <p class="note" style="margin:0">Minta ${esc(d.nm)} menekan <b>GL sudah men-scan semua QR</b> di HP-nya.</p><button class="btn block" data-close>OK</button></div>`, (box) => box.querySelector('[data-close]').addEventListener('click', () => rerender()));
   } catch (e) { toast(e.body?.message || e.message, 5000); }
@@ -154,12 +157,13 @@ async function newTag({ id, b, p, sesi, sumber }) {
   const f = await deadForm(id, pos, sumber === 'gl' ? 'Tag GL: tanaman mati' : 'Tag vendor: tanaman mati'); if (!f) return null;
   const w = who(sesi);
   await ins('tag', { id, blok_id: b.id, periode_id: p.id, sumber, lon: pos.lon, lat: pos.lat, acc: Math.round(pos.acc * 10) / 10, low_acc: !!pos.low, jalur: f.jalur, kondisi: f.kondisi, status: 'mati', created_by: S.me.id, ...(sesi ? { pencatat: w.pencatat } : {}) });
-  await ins('tag_event', { tag_id: id, periode_id: p.id, sesi_id: sesi?.id || null, tipe: 'mati', jenis: f.jenis, lon: pos.lon, lat: pos.lat, acc: pos.acc, oleh: S.me.id, client_at: new Date().toISOString(), ...(sesi ? w : {}) });
+  await ins('tag_event', { tag_id: id, periode_id: p.id, sesi_id: sesi?.id || null, tipe: 'mati', jenis: f.jenis, lon: pos.lon, lat: pos.lat, acc: pos.acc, oleh: S.me.id, client_at: new Date().toISOString(), ...(sesi ? w : {}), ...takeManual(id) });
   toast(`Tag ${id} tersimpan. Masuk ke ringkasan permintaan bibit.`);
   return id;
 }
 export async function vendorNewTag(b, p) {
   const id = await scanQR('Scan tag yang dipasang di ajir'); if (!id) return;
+  if (!(await cekTagManual(id, b.id))) return;
   await newTag({ id, b, p, sesi: null, sumber: 'vendor' });
 }
 
@@ -187,6 +191,8 @@ export function renderSesi(id, shell) {
     ${s.selesai_at ? `<div class="alert ok">Sesi ditutup ${tgl(s.selesai_at)} ${jam(s.selesai_at)} · hasil ${fmt(s.pct, 2)}%</div>` : ''}
     <div class="card"><div class="row between"><span class="gps" id="sAcc">± – m</span><span class="small muted" id="sInfo">${track.length} titik jejak</span></div><p class="note" id="sGpsMsg">${mine ? 'Jejak penyapuan direkam selama halaman ini terbuka. Jangan tutup layar terlalu lama.' : 'Sesi milik ' + esc(nm(s.oleh)) + '.'}</p>${ag ? `<p class="small" style="margin:4px 0 0">Anggota tim: <b>${esc(ag.nama)}</b> · area <b style="color:${ZC[myZ % ZC.length]}">jalur ${myZ + 1}</b> · ketua ${esc(nm(s.oleh))}</p>` : ''}</div>
     ${mine ? `<button class="btn big block" id="sScan">Scan tag</button>` : ''}
+    ${(() => { const myLast = mine && !s.selesai_at ? evs.filter(e => e.oleh === S.me.id && !e.anggota_id).slice(-1)[0] : null, man = evs.filter(e => e.manual);
+      return (myLast ? `<button class="btn ghost block" id="sUndo">Batalkan catatan terakhir saya (${esc(myLast.tag_id)} · ${esc(myLast.tipe)})</button>` : '') + (man.length ? `<button class="btn ghost block" id="sMan" style="border-color:var(--warn);color:var(--warn)">${man.length} catatan diketik manual · periksa</button>` : ''); })()}
     <div class="tiles"><div class="tile"><span>Mati di sesi ini</span><b>${dead.size}</b><span>${verif ? 'dari ' + glTags.length + ' tag GL' : 'tag GL baru + tag lama'}</span></div><div class="tile"><span>Hidup / closed</span><b>${hidup.size}</b><span>dinilai di sesi ini</span></div></div>
     <div class="map short" id="smap"></div>
     ${lead || tim.length ? `<div class="card stack"><div class="row between"><h2>Tim inspeksi (${tim.length + 1} orang${awas ? ', GL mengawasi' : ''})</h2>${lead ? '<button class="btn ghost sm" id="tmRf">Perbarui</button>' : ''}</div>
@@ -266,6 +272,7 @@ export function renderSesi(id, shell) {
   // scan
   const sc = $('#sScan'); if (sc) sc.addEventListener('click', async () => {
     const tid = await scanQR(verif ? 'Scan tag GL yang diverifikasi' : 'Scan tag di ajir'); if (!tid) return;
+    if (!(await cekTagManual(tid, b.id))) return;
     const t = S.tag.find(x => x.id === tid);
     if (!t) {
       if (verif) return toast('Verifikasi hanya untuk tag GL periode ini.');
@@ -274,6 +281,28 @@ export function renderSesi(id, shell) {
     if (t.blok_id !== b.id) return toast(`Tag ${tid} milik ${G.blokName(S.blokMap[t.blok_id])}.`);
     if (verif && !(t.sumber === 'gl' && t.periode_id === p.id)) return toast('Verifikasi hanya untuk tag GL periode ini.');
     tagSheet(tid, s, () => renderSesi(id, shell));
+  });
+  // batalkan catatan terakhir (salah ketik / salah tag) selama sesi masih terbuka
+  const un = $('#sUndo'); if (un) un.addEventListener('click', async () => {
+    const e = evs.filter(x => x.oleh === S.me.id && !x.anggota_id).slice(-1)[0]; if (!e) return;
+    if (!(await confirmSheet(`Batalkan catatan ${esc(e.tipe)} untuk tag ${esc(e.tag_id)}?${e.tipe === 'mati' && !L.events(e.tag_id).some(x => x !== e) ? ' Tag baru ini ikut dihapus.' : ''}`, 'Batalkan catatan', true))) return;
+    try {
+      if (e._pending) {
+        // belum terkirim: buang dari antrean HP
+        dropOutbox(o => o.op === 'insert' && ((o.t === 'tag_event' && o.rows.some(r => r.tag_id === e.tag_id && r.sesi_id === s.id && r.client_at === e.client_at)) || (o.t === 'tag' && o.rows.some(r => r.id === e.tag_id) && !L.events(e.tag_id).some(x => x !== e))));
+        S.tag_event = S.tag_event.filter(x => x !== e); if (!S.tag_event.some(x => x.tag_id === e.tag_id)) S.tag = S.tag.filter(t => t.id !== e.tag_id);
+      } else {
+        const local = [{ op: 'delete', t: 'tag_event', match: { id: e.id } }]; if (!L.events(e.tag_id).some(x => x !== e)) local.push({ op: 'delete', t: 'tag', match: { id: e.tag_id } });
+        const r = await rpcOrQueue('hapus_catatan_sesi', { p_event: e.id }, local); if (r.sent) { try { await loadAll(); } catch (x) {} }
+      }
+      toast('Catatan dibatalkan. Scan ulang tag yang benar.'); renderSesi(id, shell);
+    } catch (x) { toast(x.body?.message || x.message, 4500); }
+  });
+  const mn = $('#sMan'); if (mn) mn.addEventListener('click', () => {
+    const man = evs.filter(e => e.manual);
+    sheet(`<div class="stack"><h2>Catatan diketik manual</h2><p class="small" style="margin:0">Nomor tag diketik tangan (QR tidak terbaca). Cocokkan dengan label di ajir bila ragu.</p>
+      <div class="list">${man.map(e => { const t = S.tag.find(x => x.id === e.tag_id); const pos = GPS.pos; return `<div class="item"><div class="grow"><b>${esc(e.tag_id)}</b><span>${esc(e.tipe)} · ${esc(e.pencatat || nm(e.oleh))}${e.ket_manual ? ' · alasan: ' + esc(e.ket_manual) : ''}${t?.lat && e.lat ? ' · ' + Math.round(dist({ lat: t.lat, lon: t.lon }, { lat: e.lat, lon: e.lon })) + ' m dari titik tag' : ''}</span></div>${e.ket_manual ? '<span class="pill s-bad">dicek</span>' : ''}</div>`; }).join('')}</div>
+      <button class="btn ghost block" data-close>Tutup</button></div>`);
   });
   // foto
   $$('[data-ph]').forEach(btn => btn.addEventListener('click', async () => {
@@ -335,6 +364,7 @@ export function openScan(shell) {
     if (id.startsWith('HMK1')) { const { terimaSuratJalan } = await import('./nursery.js'); await terimaSuratJalan(id); return openScan(shell); }
     if (isSesiQR(id)) return joinSesi(id);
     if (id.startsWith('HMT1')) return toast('Itu QR data anggota tim. Buka sesi inspeksi Anda lalu tekan "Terima data anggota (scan QR)".', 5000);
+    if (!(await cekTagManual(id))) return;
     if (isOnline()) { try { await Promise.race([loadAll(), new Promise(ok => setTimeout(ok, 6000))]); } catch (e) {} } // stok & status terbaru sebelum mencatat
     const t = S.tag.find(x => x.id === id);
     if (t) { if (!seesBlok(S.blokMap[t.blok_id])) return toast('Tag ini bukan bagian pekerjaan akun Anda.'); return tagSheet(id, null, () => openScan(shell)); }
@@ -376,12 +406,12 @@ export function tagSheet(id, sesi = null, after = null) {
     ${act}<button class="btn ghost block" data-close>Tutup</button></div>`, (box, close) => {
     const done = () => { close(); after ? after() : route(); };
     const h = box.querySelector('#tHidup'); if (h) h.addEventListener('click', once(box, async () => {
-      await ins('tag_event', { tag_id: id, periode_id: sesi.periode_id, sesi_id: sesi.id, tipe: 'hidup', oleh: S.me.id, client_at: new Date().toISOString(), lon: GPS.pos?.lon, lat: GPS.pos?.lat, acc: GPS.pos?.acc, ...who(sesi) });
+      await ins('tag_event', { tag_id: id, periode_id: sesi.periode_id, sesi_id: sesi.id, tipe: 'hidup', oleh: S.me.id, client_at: new Date().toISOString(), lon: GPS.pos?.lon, lat: GPS.pos?.lat, acc: GPS.pos?.acc, ...who(sesi), ...takeManual(id) });
       await upd('tag', { id }, { status: 'closed' }); toast(id + ' hidup, titik ditutup.'); done();
     }));
     const m = box.querySelector('#tMati'); if (m) m.addEventListener('click', once(box, async () => {
       const jenis = lastS?.jenis || ev.filter(e => e.tipe === 'mati').pop()?.jenis;
-      await ins('tag_event', { tag_id: id, periode_id: sesi.periode_id, sesi_id: sesi.id, tipe: 'mati', jenis, oleh: S.me.id, client_at: new Date().toISOString(), lon: GPS.pos?.lon, lat: GPS.pos?.lat, acc: GPS.pos?.acc, ...who(sesi) });
+      await ins('tag_event', { tag_id: id, periode_id: sesi.periode_id, sesi_id: sesi.id, tipe: 'mati', jenis, oleh: S.me.id, client_at: new Date().toISOString(), lon: GPS.pos?.lon, lat: GPS.pos?.lat, acc: GPS.pos?.acc, ...who(sesi), ...takeManual(id) });
       const patch = { status: 'mati' }; if (t.sumber !== 'gl' || t.periode_id !== sesi.periode_id) Object.assign(patch, { sumber: 'gl', periode_id: sesi.periode_id });
       await upd('tag', { id }, patch); toast(`${id} mati. ${S.jenisMap[jenis]?.nama || ''} dikeluarkan dari pilihan titik ini.`); done();
     }));
@@ -390,7 +420,7 @@ export function tagSheet(id, sesi = null, after = null) {
       let pos = GPS.pos && Date.now() - GPS.pos.t < 20000 && GPS.pos.acc <= 15 ? GPS.pos : null;
       if (!pos) { pos = await waitGPS(15, 'Cek posisi di titik tag'); if (!pos) return; }
       if (t.lat) { const d = dist({ lat: t.lat, lon: t.lon }, pos); const lim = 15 + (t.low_acc ? Number(t.acc || 0) : 0); if (d > lim) return toast(`Posisi Anda ${fmt(d)} m dari titik tag (batas ${fmt(lim)} m). Dekati ajir lalu scan lagi.`, 4500); }
-      await ins('tag_event', { tag_id: id, periode_id: p.id, tipe: 'sulam', jenis: jk, lon: pos.lon, lat: pos.lat, acc: pos.acc, oleh: S.me.id, client_at: new Date().toISOString() });
+      await ins('tag_event', { tag_id: id, periode_id: p.id, tipe: 'sulam', jenis: jk, lon: pos.lon, lat: pos.lat, acc: pos.acc, oleh: S.me.id, client_at: new Date().toISOString(), ...takeManual(id) });
       await upd('tag', { id }, { status: 'disulam' }); toast(`${id} disulam ${S.jenisMap[jk]?.nama}. Bisa dinilai 7 hari lagi.`); done();
     }));
   });

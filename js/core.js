@@ -199,15 +199,30 @@ export function scanQR(title = 'Arahkan kamera ke QR tag') {
   return new Promise(res => {
     const w = document.createElement('div'); w.className = 'scanner';
     // kontrol di ATAS layar: di sebagian HP Android bagian bawah tertutup tombol navigasi
-    w.innerHTML = `<div class="bar"><div class="row between" style="gap:10px"><b>${esc(title)}</b><button class="btn ghost sm" id="qCancel" style="color:#fff;border-color:#555">Batal</button></div><span class="small" id="qMsg">Membuka kamera…</span><button class="btn sm" id="qRetry" hidden>Coba buka kamera lagi</button><label class="btn ghost sm" style="color:#fff;border-color:#555;text-align:center">Pakai foto QR (aplikasi kamera)<input type="file" accept="image/*" capture="environment" id="qPhoto" hidden></label><div class="row" style="flex-wrap:nowrap"><input id="qManual" placeholder="atau ketik nomor tag, mis. HM-T-000123" style="background:#222;color:#fff;border-color:#444"><button class="btn sm" id="qOk">OK</button></div></div><div class="cam"><video playsinline muted autoplay></video><div class="frame"></div></div>`;
+    w.innerHTML = `<div class="bar"><div class="row between" style="gap:10px"><b>${esc(title)}</b><button class="btn ghost sm" id="qCancel" style="color:#fff;border-color:#555">Batal</button></div><span class="small" id="qMsg">Membuka kamera…</span><button class="btn sm" id="qRetry" hidden>Coba buka kamera lagi</button><label class="btn ghost sm" style="color:#fff;border-color:#555;text-align:center">Pakai foto QR (aplikasi kamera)<input type="file" accept="image/*" capture="environment" id="qPhoto" hidden></label><div class="row" style="flex-wrap:nowrap;gap:0;align-items:stretch" id="qMRow"><span id="qPre" style="background:#1f3a30;color:#9FE1CB;font-family:ui-monospace,monospace;font-size:18px;padding:0 2px 0 10px;display:flex;align-items:center;border-radius:8px 0 0 8px">HM-T-</span><button type="button" id="qBlk" title="Ganti blok depan" style="background:#1f3a30;color:#FAC775;font-family:ui-monospace,monospace;font-size:18px;border:0;border-bottom:2px dashed #FAC775;padding:0 6px;min-height:0">${tagBlok()}</button><input id="qManual" inputmode="numeric" autocomplete="off" placeholder="3 digit" style="background:#222;color:#fff;border-color:#444;font-family:ui-monospace,monospace;font-size:18px;border-radius:0;min-width:0"><button class="btn sm" id="qOk" style="border-radius:0 8px 8px 0">OK</button></div>
+      <div class="row between" style="gap:8px"><span class="small" id="qPrev" style="color:#9FE1CB">Ketik 3 digit terakhir nomor tag</span><a href="#" id="qFree" class="small" style="color:#bbb">ketik bebas</a></div>
+      <div id="qBlkPick" hidden style="background:#1c1c1c;border-radius:10px;padding:8px"><span class="small" style="color:#aaa">Ganti blok depan (3 digit pertama nomor):</span><div class="row" style="gap:6px;margin-top:6px;flex-wrap:wrap" id="qBlkOpt"></div></div></div><div class="cam"><video playsinline muted autoplay></video><div class="frame"></div></div>`;
     document.body.appendChild(w);
     const video = w.querySelector('video'), msg = w.querySelector('#qMsg'), retry = w.querySelector('#qRetry'); let stream = null, stop = false, watch = null;
     const canvas = document.createElement('canvas'); const ctx = canvas.getContext('2d', { willReadFrequently: true });
     const stopCam = () => { if (stream) stream.getTracks().forEach(t => t.stop()); stream = null; clearTimeout(watch); };
-    const done = v => { stop = true; stopCam(); w.remove(); res(v); };
+    let manual = false;
+    const done = v => { stop = true; stopCam(); w.remove(); scanInfo.manual = manual && !!v; scanInfo.alasan = null; scanInfo.id = v; scanInfo.at = Date.now(); const m = /^HM-T-(\d{3})\d{3}$/.exec(v || ''); if (m) setTagBlok(m[1]); res(v); };
+    // ketik manual: HM-T- dan blok 3 digit depan diingat; petugas cukup mengetik 3 digit terakhir
+    const qM = w.querySelector('#qManual'), qP = w.querySelector('#qPrev'), qB = w.querySelector('#qBlk'); let bebas = false;
+    const manVal = () => { const t = qM.value.trim(); if (bebas) return /^HM[KST][12]/.test(t) ? t : normTag(t.toUpperCase()); const d = t.replace(/\D/g, '').replace(/^0+(?=\d)/, ''); if (!d) return ''; return d.length <= 3 ? 'HM-T-' + tagBlok() + d.padStart(3, '0') : 'HM-T-' + d.padStart(6, '0'); };
+    const prev = () => { const v = manVal(); qB.textContent = tagBlok(); qB.style.opacity = !bebas && qM.value.replace(/\D/g, '').replace(/^0+(?=\d)/, '').length > 3 ? .35 : 1; qP.textContent = v ? 'Akan dicari: ' + v : bebas ? 'Ketik nomor lengkap' : 'Ketik 3 digit terakhir nomor tag'; };
+    qM.addEventListener('input', () => { if (!bebas && /^\s*HM/i.test(qM.value)) { bebas = true; w.querySelector('#qPre').hidden = true; qB.hidden = true; } if (!bebas) qM.value = qM.value.replace(/\D/g, '').slice(0, 7); prev(); });
+    qM.addEventListener('keydown', e => { if (e.key === 'Enter') w.querySelector('#qOk').click(); });
+    w.querySelector('#qFree').addEventListener('click', e => { e.preventDefault(); bebas = !bebas; w.querySelector('#qPre').hidden = bebas; qB.hidden = bebas; qM.setAttribute('inputmode', bebas ? 'text' : 'numeric'); qM.placeholder = bebas ? 'mis. HM-T-000123' : '3 digit'; qM.style.borderRadius = bebas ? '8px 0 0 8px' : '0'; e.target.textContent = bebas ? 'cukup 3 digit' : 'ketik bebas'; qM.value = ''; prev(); qM.focus(); });
+    qB.addEventListener('click', () => { const pk = w.querySelector('#qBlkPick'), cur = +tagBlok(); pk.hidden = !pk.hidden; if (pk.hidden) return;
+      const opt = [...new Set([cur - 1, cur, cur + 1, cur + 2].filter(x => x >= 0 && x <= 999))];
+      w.querySelector('#qBlkOpt').innerHTML = opt.map(x => `<button type="button" class="btn ghost sm" data-blk="${String(x).padStart(3, '0')}" style="color:#fff;border-color:#555;font-family:ui-monospace,monospace">${String(x).padStart(3, '0')}</button>`).join('') + '<span class="small" style="color:#888;align-self:center">atau ketik 4–6 angka sekali</span>';
+      pk.querySelectorAll('[data-blk]').forEach(b => b.addEventListener('click', () => { setTagBlok(b.dataset.blk); pk.hidden = true; prev(); qM.focus(); })); });
+    prev();
     const fail = t => { msg.innerHTML = t; msg.style.color = '#FFB4A9'; retry.hidden = false; };
     w.querySelector('#qCancel').addEventListener('click', () => done(null));
-    w.querySelector('#qOk').addEventListener('click', () => { const v = w.querySelector('#qManual').value.trim(); if (v) done(/^HM[KST][12]/.test(v) ? v : normTag(v.toUpperCase())); });
+    w.querySelector('#qOk').addEventListener('click', () => { const v = manVal(); if (!v) { qP.textContent = 'Ketik nomornya dulu'; qP.style.color = '#FFB4A9'; return; } manual = true; done(v); });
     const tick = () => {
       if (stop || !stream) return;
       if (video.readyState >= 2 && video.videoWidth) {
@@ -256,6 +271,40 @@ export function scanQR(title = 'Arahkan kamera ke QR tag') {
     });
     start();
   });
+}
+// blok 3 digit depan nomor tag (HM-T-<blok><3 digit>), diingat per HP
+export const tagBlok = () => { try { return localStorage.getItem('hm-tag-blok') || '000'; } catch (e) { return '000'; } };
+export const setTagBlok = b => { try { localStorage.setItem('hm-tag-blok', b); } catch (e) {} };
+// hasil scan terakhir: diketik manual atau dari kamera (dipakai untuk konfirmasi & penanda catatan)
+export const scanInfo = { manual: false, alasan: null };
+export const takeManual = (id) => { const r = scanInfo.manual && (!id || id === scanInfo.id) && Date.now() - (scanInfo.at || 0) < 10 * 60000 ? { manual: true, ket_manual: scanInfo.alasan || null } : {}; scanInfo.manual = false; scanInfo.alasan = null; return r; };
+// konfirmasi nomor yang diketik manual. info: { tag, jarak (m) | null, blokLain (nama) | null, dekat: [id], tahu: bool }
+export function konfirmTagManual(id, info = {}) {
+  const { tag, jarak, blokLain, dekat = [], tahu = true } = info;
+  const curiga = !!blokLain || (jarak != null && jarak > 30);
+  return new Promise(res => sheet(`<form class="stack" id="kt"><span class="small muted">Nomor diketik manual</span><div class="tagid" style="font-size:22px">${esc(id)}</div>
+    ${!tahu ? '<div class="alert">Daftar tag blok belum ada di HP ini. Pastikan nomornya sesuai label di ajir.</div>'
+      : !tag ? '<div class="alert ok">Belum pernah dipakai. Akan dicatat sebagai tag baru.</div>'
+      : curiga ? `<div class="alert bad"><b>Kemungkinan salah ketik.</b> Tag ini terpasang ${blokLain ? 'di blok <b>' + esc(blokLain) + '</b>' : ''}${jarak != null ? `${blokLain ? ', ' : ''}<b>${Math.round(jarak)} m</b> dari posisi Anda` : ''}.</div>${dekat.length ? `<p class="small" style="margin:0">Tag terdekat dari posisi Anda: ${dekat.map(x => `<b>${esc(x)}</b>`).join(' · ')}</p>` : ''}`
+      : `<div class="alert">Sudah terpasang${jarak != null ? ` · ± ${Math.round(jarak)} m dari posisi Anda` : ''}.</div>`}
+    ${curiga ? '<label class="f" for="ktA">Alasan tetap memakai nomor ini <small>wajib</small><input id="ktA" placeholder="mis. label tag rusak, sudah dicek fisik"></label>' : ''}
+    <p class="err" id="ktE" hidden></p>
+    <div class="grid2"><button type="button" class="btn ${curiga ? '' : 'ghost'}" id="ktU">Ketik ulang</button><button class="btn ${curiga ? 'ghost' : ''}" type="submit">${curiga ? 'Tetap pakai' : tag ? 'Ya, tag ini' : 'Lanjut'}</button></div></form>`, (box, close) => {
+    box.querySelector('#ktU').addEventListener('click', () => { close(); res(null); });
+    box.querySelector('#kt').addEventListener('submit', e => { e.preventDefault(); const a = curiga ? box.querySelector('#ktA').value.trim() : '';
+      if (curiga && !a) { const er = box.querySelector('#ktE'); er.textContent = 'Isi alasannya, atau ketik ulang nomornya.'; er.hidden = false; return; }
+      scanInfo.alasan = a || null; close(); res(true); });
+  }));
+}
+// pemeriksaan dengan data aplikasi (akun login): tag ada di mana, seberapa jauh dari posisi sekarang
+export async function cekTagManual(id, blokId = null) {
+  if (!scanInfo.manual) return true;
+  const t = S.tag.find(x => x.id === id), pos = GPS.pos;
+  const jarak = t && t.lat && pos ? dist({ lat: t.lat, lon: t.lon }, pos) : null;
+  const blokLain = t && blokId && t.blok_id !== blokId ? (S.blokMap[t.blok_id]?.nama || t.blok_id) : null;
+  const dekat = pos ? S.tag.filter(x => x.lat && (!blokId || x.blok_id === blokId) && x.id !== id).map(x => [x.id, dist({ lat: x.lat, lon: x.lon }, pos)]).filter(x => x[1] <= 15).sort((a, b) => a[1] - b[1]).slice(0, 3).map(x => x[0]) : [];
+  const r = await konfirmTagManual(id, { tag: t, jarak, blokLain, dekat });
+  if (!r) { scanInfo.manual = false; return false; } return true;
 }
 export function normTag(v) { const m = /(\d{1,6})\s*$/.exec(v); if (/^HM-T-\d{6}$/.test(v)) return v; if (m && /HM|T|^\d+$/.test(v)) return 'HM-T-' + m[1].padStart(6, '0'); return v; }
 
