@@ -108,6 +108,7 @@ function renderLogin(msg = '') {
       <p class="err" id="lerr" ${msg ? '' : 'hidden'}>${esc(msg)}</p>
       <button class="btn block" type="submit">Masuk</button>
       <button type="button" class="btn ghost block" id="lForgot">Lupa kata sandi?</button></form>
+    <div class="card stack"><h2 style="margin:0">Tim inspeksi lapangan</h2><p class="small" style="margin:0">Crew yang ikut inspeksi GL tidak perlu login. Scan QR "Tambah anggota" yang ditampilkan di HP GL.</p><button type="button" class="btn block" id="lTim">Ikut inspeksi GL (scan QR)</button></div>
     ${demo ? `<div class="card stack"><h3>Mode demo</h3><p class="note">Data hanya tersimpan di HP ini. Pilih akun:</p><div class="list">${demoUsers.map(p => `<button class="item" data-demo="${esc(p.email)}" style="text-align:left;font:inherit;width:100%"><div class="grow"><b>${esc(p.nama)}</b><span>${esc(G.ROLE_LBL[p.role])}</span></div></button>`).join('')}</div></div>` : ''}
   </div></main>`;
   $('#lf').addEventListener('submit', async e => {
@@ -118,6 +119,7 @@ function renderLogin(msg = '') {
   });
   $$('[data-demo]').forEach(b => b.addEventListener('click', async () => { await SB.login(b.dataset.demo, ''); await boot(); }));
   $('#lForgot').addEventListener('click', () => forgotSheet($('#le').value.trim()));
+  $('#lTim').addEventListener('click', async () => { const m = await import('./tamu.js'); m.mulaiTamu(app); });
 }
 const APP_URL = () => location.origin + location.pathname;
 function forgotSheet(em0 = '') {
@@ -783,7 +785,7 @@ async function boot() {
     }
     const u = await SB.ensure();
     await loadOrtho();
-    if (!u) { if (SB.mode === 'demo') await loadAll().catch(() => {}); return renderLogin(); }
+    if (!u) { const tm = await import('./tamu.js'); if (tm.adaTamu()) return tm.renderTamu(app); if (SB.mode === 'demo') await loadAll().catch(() => {}); return renderLogin(); }
     await loadAll();
     if (!S.me) { const u = SB.user() || {}; const dbg = SB.debug ? await SB.debug().catch(e => e.message) : ''; return renderLogin(`Akun Anda belum terdaftar di aplikasi. Hubungi administrator. [cek: ${u.email || '-'} · id ${String(u.id || '-').slice(0, 8)} · profil terbaca ${S.profiles.length} · blok terbaca ${S.blok.length} · ${dbg}]`); }
     route(); flush(); persist(); setTimeout(hijauAuto, 6000);

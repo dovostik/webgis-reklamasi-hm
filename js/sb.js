@@ -162,6 +162,21 @@ function makeMock() {
         if (a.p_set && tbl('kirim_mat').some(k => k.blok_id === p.blok_id && k.status === 'dikirim')) throw new ApiError('Masih ada bahan dalam pengiriman. Tunggu diterima vendor dulu.');
         if (a.p_set) tbl('minta').forEach(m => { if (m.blok_id === p.blok_id && m.status === 'terbuka') m.status = 'selesai'; }); else reopenMinta(p.blok_id);
         p.kirim_selesai = a.p_set ? { at: now(), oleh: db.__user?.id } : null; persist(); return p.kirim_selesai; }
+      // tim inspeksi tanpa login (versi demo sederhana)
+      const paket = sid => { const s = tbl('sesi').find(r => r.id === sid), p = tbl('periode').find(r => r.id === s.periode_id), b = tbl('blok').find(r => r.id === s.blok_id);
+        return { sesi: { ...s, ketua: tbl('profiles').find(r => r.id === s.oleh)?.nama }, periode: p, blok: b, tag: tbl('tag').filter(t => t.blok_id === s.blok_id).map(t => ({ ...t, jenis_akhir: tbl('tag_event').filter(e => e.tag_id === t.id && e.jenis).pop()?.jenis, sulam_at: tbl('tag_event').filter(e => e.tag_id === t.id && e.tipe === 'sulam').pop()?.at })),
+          nilai: tbl('tag_event').filter(e => e.sesi_id === sid).map(e => ({ tag_id: e.tag_id, tipe: e.tipe, anggota_id: e.anggota_id })), anggota: tbl('sesi_anggota').filter(a => a.sesi_id === sid), jenis: tbl('jenis').filter(j => j.aktif !== false), server_at: now() }; };
+      const cek = () => { const a = tbl('sesi_anggota').find(r => r.id === a0.p_anggota && r.token === a0.p_token); if (!a) throw new ApiError('Akses tim tidak berlaku. Scan ulang QR dari GL.', 400, { message: 'Akses tim tidak berlaku. Scan ulang QR dari GL.' }); return a; }; const a0 = a;
+      if (fn === 'tim_gabung') { const s = tbl('sesi').find(r => r.id === a.p_sesi); if (!s || s.selesai_at) throw new ApiError('Sesi sudah ditutup', 400, { message: 'Sesi inspeksi ini sudah ditutup atau tidak ditemukan.' }); if (s.kode !== a.p_kode) throw new ApiError('QR', 400, { message: 'QR sudah tidak berlaku. Minta GL menampilkan QR terbaru.' });
+        const tok = 'tok-' + Math.random().toString(36).slice(2); tbl('sesi_anggota').push({ id: a.p_id, sesi_id: s.id, oleh: null, nama: a.p_nama, kode: a.p_kode, track: [], tamu: true, token: tok, joined_at: now() }); persist(); return { anggota_id: a.p_id, token: tok, paket: paket(s.id) }; }
+      if (fn === 'tim_paket') { const ag = cek(); return { ...paket(ag.sesi_id), saya: { id: ag.id, nama: ag.nama, selesai_at: ag.selesai_at } }; }
+      if (fn === 'tim_kirim') { const ag = cek(), s = tbl('sesi').find(r => r.id === ag.sesi_id); db.__cid = db.__cid || {};
+        const out = (a.p_items || []).map(it => { if (db.__cid[it.cid]) return { cid: it.cid, ...db.__cid[it.cid] }; let r = { ok: true };
+          if (it.kind === 'track') ag.track = it.track; else if (it.kind === 'selesai') { ag.track = it.track || ag.track; ag.selesai_at = ag.selesai_at || now(); }
+          else if (it.kind === 'baru') { if (tbl('tag').some(t => t.id === it.tag)) r = { ok: false, pesan: 'Tag ' + it.tag + ' sudah terpakai' }; else { tbl('tag').push({ id: it.tag, blok_id: s.blok_id, periode_id: s.periode_id, sumber: 'gl', lon: it.lon, lat: it.lat, acc: it.acc, low_acc: !!it.low, jalur: it.jalur, kondisi: it.kondisi, status: 'mati', created_by: s.oleh, pencatat: ag.nama, created_at: now() }); tbl('tag_event').push({ id: Date.now() + Math.random(), tag_id: it.tag, periode_id: s.periode_id, sesi_id: s.id, tipe: 'mati', jenis: it.jenis, lon: it.lon, lat: it.lat, acc: it.acc, oleh: s.oleh, pencatat: ag.nama, anggota_id: ag.id, at: now() }); } }
+          else { const t = tbl('tag').find(x => x.id === it.tag); if (!t || t.blok_id !== s.blok_id) r = { ok: false, pesan: 'Tag bukan milik blok ini' }; else if (tbl('tag_event').some(e => e.sesi_id === s.id && e.tag_id === t.id)) r = { ok: false, pesan: 'Tag sudah dinilai di sesi ini' }; else { tbl('tag_event').push({ id: Date.now() + Math.random(), tag_id: t.id, periode_id: s.periode_id, sesi_id: s.id, tipe: it.kind, oleh: s.oleh, pencatat: ag.nama, anggota_id: ag.id, at: now() }); t.status = it.kind === 'hidup' ? 'closed' : 'mati'; } }
+          if (it.kind !== 'track') db.__cid[it.cid] = r; return { cid: it.cid, ...r }; });
+        persist(); return out; }
       throw new ApiError('rpc ' + fn + ' tidak ada di demo');
     },
     async upload(b, path, blob) {

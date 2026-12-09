@@ -48,7 +48,7 @@ export async function joinSesi(payload) {
   toast('Bergabung. Kerjakan area warna Anda di peta.'); location.hash = '#sesi/' + s.id;
 }
 function qrSheet(s, rerender) {
-  sheet(`<div class="stack" style="align-items:center;text-align:center"><h2>Tambah anggota tim</h2><p class="small" style="margin:0">Di HP crew: masuk dengan akun crew → <b>Scan tag</b> → scan QR ini.</p><div id="qrS" style="background:#fff;padding:10px;border-radius:10px"></div><p class="small muted" style="margin:0">Kode sesi ${esc(s.kode)}</p><button class="btn ghost block" data-close>Selesai</button></div>`, (box, close) => {
+  sheet(`<div class="stack" style="align-items:center;text-align:center"><h2>Tambah anggota tim</h2><p class="small" style="margin:0">Di HP crew: buka aplikasi → di layar masuk tekan <b>Ikut inspeksi GL (scan QR)</b> → scan QR ini. Tidak perlu login. (Akun crew juga bisa: <b>Scan tag</b> → scan QR ini.)</p><div id="qrS" style="background:#fff;padding:10px;border-radius:10px"></div><p class="small muted" style="margin:0">Kode sesi ${esc(s.kode)}</p><button class="btn ghost block" data-close>Selesai</button></div>`, (box, close) => {
     if (window.QRCode) new window.QRCode(box.querySelector('#qrS'), { text: 'HMS1' + JSON.stringify({ s: s.id, k: s.kode }), width: 220, height: 220, correctLevel: window.QRCode.CorrectLevel.M });
     box.querySelector('[data-close]').addEventListener('click', () => rerender());
   });
