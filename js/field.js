@@ -1,6 +1,7 @@
 // Lapangan: sesi inspeksi GL (jejak GPS, scan tag, foto), scan tag umum, sulam vendor.
 import { SB } from './sb.js';
-import { S, L, ins, upd, $, $$, toast, sheet, confirmSheet, uid, nm, GPS, dist, waitGPS, scanQR, pickPhoto, newMap, locateControl, uploadOrQueue, fileUrl, loadAll, isOnline, flush, pending } from './core.js';
+import { S, L, ins, upd, $, $$, toast, sheet, confirmSheet, uid, nm, GPS, dist, waitGPS, scanQR, pickPhoto, newMap, locateControl, uploadOrQueue, fileUrl, loadAll, isOnline, flush, pending, rpcOrQueue } from './core.js';
+import { encodeSesiQR, parseSesiQR, isSesiQR, collector } from './timqr.js';
 import * as G from './logic.js';
 import { role, isRole, seesBlok, route, tagColor, tagItem } from './app.js';
 const { esc, fmt, tgl, jam } = G;
@@ -26,7 +27,7 @@ function zones(b, n) {
 }
 const ZC = ['#29B6F6', '#FF9800', '#AB47BC', '#66BB6A', '#EF5350', '#FFEE58', '#8D6E63', '#26C6DA'];
 export async function joinSesi(payload) {
-  let q; try { q = JSON.parse(payload.slice(4)); } catch (e) { return toast('QR sesi tidak terbaca.'); }
+  const q = await parseSesiQR(payload); if (!q) return toast('QR sesi tidak terbaca.');
   if (isRole('exdas', 'bumdes')) return toast('Akun vendor tidak bisa bergabung ke tim inspeksi GL.');
   if (!isOnline()) return toast('Bergabung ke sesi butuh sinyal. Setelah bergabung, pencatatan bisa tanpa sinyal.', 4500);
   try { await loadAll(); } catch (e) {}
@@ -47,11 +48,77 @@ export async function joinSesi(payload) {
   lsSet(agKey(s.id), id); lsSet('hm-nama-anggota', nama);
   toast('Bergabung. Kerjakan area warna Anda di peta.'); location.hash = '#sesi/' + s.id;
 }
+// QR "Tambah anggota": berisi sesi, kode, nama blok, kotak area, jumlah orang, nomor jalur, dan daftar jenis
+// supaya HP crew bisa bergabung tanpa login dan tanpa sinyal
 function qrSheet(s, rerender) {
-  sheet(`<div class="stack" style="align-items:center;text-align:center"><h2>Tambah anggota tim</h2><p class="small" style="margin:0">Di HP crew: buka aplikasi → di layar masuk tekan <b>Ikut inspeksi GL (scan QR)</b> → scan QR ini. Tidak perlu login. (Akun crew juga bisa: <b>Scan tag</b> → scan QR ini.)</p><div id="qrS" style="background:#fff;padding:10px;border-radius:10px"></div><p class="small muted" style="margin:0">Kode sesi ${esc(s.kode)}</p><button class="btn ghost block" data-close>Selesai</button></div>`, (box, close) => {
-    if (window.QRCode) new window.QRCode(box.querySelector('#qrS'), { text: 'HMS1' + JSON.stringify({ s: s.id, k: s.kode }), width: 220, height: 220, correctLevel: window.QRCode.CorrectLevel.M });
+  const b = S.blokMap[s.blok_id], p = S.periode.find(x => x.id === s.periode_id);
+  const pts = []; const walk = c => Array.isArray(c[0]) ? c.forEach(walk) : pts.push(c); if (b?.geom) walk(b.geom.coordinates);
+  const bb = pts.length ? [Math.min(...pts.map(x => x[0])), Math.min(...pts.map(x => x[1])), Math.max(...pts.map(x => x[0])), Math.max(...pts.map(x => x[1]))].map(v => +v.toFixed(6)) : null;
+  const ZK = 'hm-tim-' + s.id; let cfg; try { cfg = JSON.parse(localStorage.getItem(ZK) || 'null'); } catch (e) { cfg = null; }
+  cfg = cfg || { n: Math.max(2, anggota(s).length + 2), z: anggota(s).length + 2 };
+  const jenis = S.jenisAktif.map(j => [j.kode, j.nama, j.tipe === 'pionir' ? 1 : 0]);
+  sheet(`<div class="stack" style="align-items:center;text-align:center"><h2>Tambah anggota tim</h2><p class="small" style="margin:0">Di HP crew: buka aplikasi → layar masuk → <b>Ikut inspeksi GL (scan QR)</b> → scan QR ini. Tidak perlu login dan <b>tidak perlu sinyal</b>.</p>
+    <div class="grid2" style="width:100%"><label class="f" for="qrN">Jumlah orang (termasuk GL)<input id="qrN" type="number" min="2" max="8" inputmode="numeric" value="${cfg.n}"></label><label class="f" for="qrZ">QR untuk jalur<select id="qrZ"></select></label></div>
+    <div id="qrS" style="background:#fff;padding:10px;border-radius:10px"></div><b id="qrL"></b>
+    <button class="btn ghost block" id="qrNext">Anggota berikutnya ›</button>
+    <p class="small muted" style="margin:0">Kode ${esc(s.kode)} · tiap anggota scan QR jalurnya sendiri (jalur 1 = GL).</p><button class="btn ghost block" data-close>Tutup</button></div>`, (box, close) => {
+    const q = x => box.querySelector(x);
+    const opts = () => { const n = Math.min(8, Math.max(2, +q('#qrN').value || 2)); q('#qrZ').innerHTML = Array.from({ length: n - 1 }, (_, i) => `<option value="${i + 2}" ${i + 2 === cfg.z ? 'selected' : ''}>Jalur ${i + 2}</option>`).join(''); if (cfg.z > n) cfg.z = 2; q('#qrZ').value = cfg.z; };
+    const draw = async () => {
+      cfg.n = Math.min(8, Math.max(2, +q('#qrN').value || 2)); cfg.z = +q('#qrZ').value || 2; try { localStorage.setItem(ZK, JSON.stringify(cfg)); } catch (e) {}
+      const txt = await encodeSesiQR({ s: s.id, k: s.kode, b: G.blokName(b), t: s.tipe, pt: p?.tipe, g: S.me.nama, z: cfg.z, n: cfg.n, bb, j: jenis });
+      const el = q('#qrS'); if (!el) return; el.innerHTML = ''; if (window.QRCode) new window.QRCode(el, { text: txt, width: 260, height: 260, correctLevel: window.QRCode.CorrectLevel.L });
+      q('#qrL').textContent = `Jalur ${cfg.z} dari ${cfg.n}`;
+    };
+    opts(); draw();
+    q('#qrN').addEventListener('change', () => { opts(); draw(); }); q('#qrZ').addEventListener('change', draw);
+    q('#qrNext').addEventListener('click', () => { cfg.z = cfg.z >= cfg.n ? 2 : cfg.z + 1; q('#qrZ').value = cfg.z; draw(); });
     box.querySelector('[data-close]').addEventListener('click', () => rerender());
   });
+}
+// GL: terima data anggota tanpa sinyal (QR "HMT1" dari HP crew), tampil langsung di sesi, terkirim ke server saat ada sinyal
+async function terimaAnggota(s, rerender) {
+  const col = collector(); let res = null;
+  for (;;) {
+    const t = await scanQR(res ? `QR berikutnya (${res.got}/${res.n} diterima${res.missing?.length ? ', kurang ' + res.missing.join(', ') : ''})` : 'Scan QR data di HP anggota'); if (!t) return;
+    if (!t.startsWith('HMT1')) { toast('Bukan QR data anggota.'); continue; }
+    const r = col.add(t); if (r.err) { toast(r.err, 3500); continue; }
+    res = r; if (r.done) break; toast(`QR ${r.got}/${r.n} diterima. Scan QR berikutnya.`, 1500);
+  }
+  let d; try { d = await col.data(); } catch (e) { return toast('Data QR rusak. Ulangi dari awal.'); }
+  if (d.s !== s.id) return toast('Data ini untuk sesi inspeksi lain.');
+  if (s.selesai_at) return toast('Sesi ini sudah ditutup.');
+  const p = S.periode.find(x => x.id === s.periode_id), verif = s.tipe === 'verifikasi', now = new Date().toISOString();
+  const judged = new Set(S.tag_event.filter(e => e.sesi_id === s.id).map(e => e.tag_id)), local = [], ok = [], skip = [];
+  const ada = (S.sesi_anggota || []).find(a => a.id === d.a);
+  local.push({ op: 'insert', t: 'sesi_anggota', rows: [{ ...(ada || {}), id: d.a, sesi_id: s.id, oleh: null, nama: d.nm, kode: d.k, track: d.tr || [], tamu: true, zona: d.z, joined_at: ada?.joined_at || now, selesai_at: d.sel ? (ada?.selesai_at || now) : ada?.selesai_at || null }] });
+  const ev = (x, tipe, jenis) => ({ id: -Math.floor(Math.random() * 1e12), tag_id: x.tag, periode_id: s.periode_id, sesi_id: s.id, tipe, jenis: jenis || null, lon: x.lon, lat: x.lat, acc: x.acc, oleh: s.oleh, client_at: x.client_at, at: now, pencatat: d.nm, anggota_id: d.a });
+  for (const x of d.it || []) {
+    if (x.kind === 'baru') {
+      if (verif) { skip.push(`${x.tag}: verifikasi tidak menerima tag baru`); continue; }
+      if (S.tag.find(t => t.id === x.tag) || judged.has(x.tag)) { if (!judged.has(x.tag)) skip.push(`${x.tag}: sudah terpakai`); continue; }
+      local.push({ op: 'insert', t: 'tag', rows: [{ id: x.tag, blok_id: s.blok_id, periode_id: s.periode_id, sumber: 'gl', lon: x.lon, lat: x.lat, acc: x.acc, low_acc: !!x.low, jalur: x.jalur, kondisi: x.kondisi, status: 'mati', created_by: s.oleh, pencatat: d.nm, created_at: now }] });
+      local.push({ op: 'insert', t: 'tag_event', rows: [ev(x, 'mati', x.jenis)] }); judged.add(x.tag); ok.push(x.tag);
+    } else if (x.kind === 'hidup' || x.kind === 'mati') {
+      const t = S.tag.find(y => y.id === x.tag);
+      if (!t || t.blok_id !== s.blok_id) { skip.push(`${x.tag}: bukan tag blok ini`); continue; }
+      if (judged.has(x.tag)) continue;
+      if (verif && !(t.sumber === 'gl' && t.periode_id === p.id)) { skip.push(`${x.tag}: bukan tag GL periode ini`); continue; }
+      if (x.kind === 'hidup' && t.status === 'mati') { skip.push(`${x.tag}: masih mati (belum disulam)`); continue; }
+      const jn = x.kind === 'mati' ? L.events(t.id).filter(e => ['sulam', 'mati'].includes(e.tipe) && e.jenis).pop()?.jenis : null;
+      local.push({ op: 'insert', t: 'tag_event', rows: [ev(x, x.kind, jn)] });
+      local.push({ op: 'update', t: 'tag', match: { id: t.id }, patch: x.kind === 'hidup' ? { status: 'closed' } : { status: 'mati', sumber: 'gl', periode_id: s.periode_id } });
+      judged.add(x.tag); ok.push(x.tag);
+    }
+  }
+  const items = [...(d.it || []), ...(d.tr?.length ? [{ cid: 'trk-' + d.a, kind: 'track', track: d.tr }] : [])];
+  try {
+    const r = await rpcOrQueue('tim_kirim2', { p_sesi: s.id, p_kode: d.k, p_anggota: d.a, p_token: d.tk, p_nama: d.nm, p_zona: d.z || null, p_items: items }, local);
+    if (r.sent) { try { await loadAll(); } catch (e) {} }
+    sheet(`<div class="stack"><h2>Data ${esc(d.nm)} diterima</h2><p style="margin:0">${ok.length} penilaian tag masuk ke sesi ini${d.sel ? '; bagian anggota ini tercatat selesai' : ''}. ${r.sent ? 'Sudah terkirim ke server.' : 'Tersimpan di HP Anda, terkirim otomatis saat ada sinyal.'}</p>
+      ${skip.length ? `<div class="alert warn"><b>${skip.length} catatan tidak dipakai:</b><ul class="small" style="margin:4px 0 0;padding-left:18px">${skip.slice(0, 12).map(x => `<li>${esc(x)}</li>`).join('')}</ul></div>` : ''}
+      <p class="note" style="margin:0">Minta ${esc(d.nm)} menekan <b>GL sudah men-scan semua QR</b> di HP-nya.</p><button class="btn block" data-close>OK</button></div>`, (box) => box.querySelector('[data-close]').addEventListener('click', () => rerender()));
+  } catch (e) { toast(e.body?.message || e.message, 5000); }
 }
 
 const jenisOpts = (jalur, sel) => {
@@ -116,7 +183,7 @@ export function renderSesi(id, shell) {
     ${lead || tim.length ? `<div class="card stack"><div class="row between"><h2>Tim inspeksi (${tim.length + 1} orang)</h2>${lead ? '<button class="btn ghost sm" id="tmRf">Perbarui</button>' : ''}</div>
       <div class="list"><div class="item"><i class="sw" style="background:${ZC[0]};width:14px;height:14px;border-radius:3px;flex:none"></i><div class="grow"><b>${esc(nm(s.oleh))} (ketua)</b><span>jalur 1 · ${evs.filter(e => !e.anggota_id).length} catatan</span></div></div>
       ${tim.map((a, i) => `<div class="item"><i class="sw" style="background:${ZC[(i + 1) % ZC.length]};width:14px;height:14px;border-radius:3px;flex:none"></i><div class="grow"><b>${esc(a.nama)}</b><span>jalur ${i + 2} · ${evs.filter(e => e.anggota_id === a.id).length} catatan · ${(a.track || []).length} titik jejak</span></div>${a.selesai_at ? '<span class="pill s-ok">Selesai</span>' : lead ? `<button class="btn ghost sm" data-agx="${a.id}">Tandai selesai</button>` : '<span class="pill s-pend">Bekerja</span>'}</div>`).join('')}</div>
-      ${lead ? '<button class="btn block" id="tmAdd">Tambah anggota (QR)</button><p class="note" style="margin:0">Anggota hanya mencatat di lapangan. Menutup sesi dan mengajukan BA tetap dari akun GL.</p>' : ''}</div>` : ''}
+      ${lead ? '<div class="grid2"><button class="btn" id="tmAdd">Tambah anggota (QR)</button><button class="btn ghost" id="tmGet">Terima data anggota (scan QR)</button></div><p class="note" style="margin:0">Anggota hanya mencatat di lapangan. Menutup sesi dan mengajukan BA tetap dari akun GL.</p>' : ''}</div>` : ''}
     ${verif ? `<div class="card stack"><h2>Tag GL yang diverifikasi</h2><div class="list">${glTags.map(t => { const d = dead.has(t.id), h = hidup.has(t.id); return `<a class="item" href="#" data-tag="${esc(t.id)}"><span class="tagid">${esc(t.id.slice(-6))}</span><div class="grow"><b>${d ? 'Mati lagi' : h ? 'Hidup' : 'Belum dinilai'}</b><span>${esc(G.JALUR(t.jalur))} · ${esc(G.KONDLBL[t.kondisi])}</span></div><span class="pill ${d ? 's-bad' : h ? 's-ok' : 's-idle'}">${d ? 'mati' : h ? 'hidup' : '–'}</span></a>`; }).join('')}</div></div>` : ''}
     <div class="card stack"><div class="row between"><h2>Foto kegiatan</h2><span class="small muted">${foto.length}/4 wajib</span></div><div class="photos">${[0, 1, 2, 3].map(i => `<button class="ph" data-ph="${i}" type="button" ${lead ? '' : 'disabled'} aria-label="Foto ${i + 1}">${foto[i] ? `<img data-src="${esc(foto[i])}" alt="Foto ${i + 1}">` : '+ foto'}</button>`).join('')}</div><p class="note">Ambil langsung dari kamera. Foto asli dihapus setelah scan BA bertanda tangan dikonfirmasi admin.</p></div>
     ${lead ? `<button class="btn block" id="sClose" ${foto.length >= 4 ? '' : 'disabled'}>Tutup sesi dan hitung hasil</button>${foto.length < 4 ? '<p class="note">Lengkapi 4 foto untuk menutup sesi.</p>' : ''}` : ''}
@@ -150,10 +217,11 @@ export function renderSesi(id, shell) {
   if (mine) trackTimer = setInterval(() => { if (!document.getElementById('smap')) { clearInterval(trackTimer); return; } saveTrack().catch(() => {}); }, 60000);
   // tim
   const ta = $('#tmAdd'); if (ta) ta.addEventListener('click', async () => {
-    if (!isOnline()) return toast('Menampilkan QR anggota butuh sinyal sekali agar kode tersimpan.', 4000);
-    if (!s.kode) { const k = Math.random().toString(36).slice(2, 8).toUpperCase(); try { await upd('sesi', { id: s.id }, { kode: k }, { offline: false }); s.kode = k; } catch (e) { return toast(e.message); } }
+    // kode dibuat di HP GL; tanpa sinyal tersimpan dulu dan dikirim sebelum data anggota
+    if (!s.kode) { const k = Math.random().toString(36).slice(2, 8).toUpperCase(); try { await upd('sesi', { id: s.id }, { kode: k }); s.kode = k; } catch (e) { return toast(e.message); } }
     qrSheet(s, () => renderSesi(id, shell));
   });
+  const tg = $('#tmGet'); if (tg) tg.addEventListener('click', () => terimaAnggota(s, () => renderSesi(id, shell)));
   const tr = $('#tmRf'); if (tr) tr.addEventListener('click', async () => { tr.disabled = true; try { await flush(); await loadAll(); } catch (e) {} renderSesi(id, shell); });
   $$('[data-agx]').forEach(bt => bt.addEventListener('click', async () => {
     const a = tim.find(x => x.id === bt.dataset.agx);
@@ -241,7 +309,8 @@ export function openScan(shell) {
   $('#scGo').addEventListener('click', async () => {
     const id = await scanQR(); if (!id) return;
     if (id.startsWith('HMK1')) { const { terimaSuratJalan } = await import('./nursery.js'); await terimaSuratJalan(id); return openScan(shell); }
-    if (id.startsWith('HMS1')) return joinSesi(id);
+    if (isSesiQR(id)) return joinSesi(id);
+    if (id.startsWith('HMT1')) return toast('Itu QR data anggota tim. Buka sesi inspeksi Anda lalu tekan "Terima data anggota (scan QR)".', 5000);
     if (isOnline()) { try { await Promise.race([loadAll(), new Promise(ok => setTimeout(ok, 6000))]); } catch (e) {} } // stok & status terbaru sebelum mencatat
     const t = S.tag.find(x => x.id === id);
     if (t) { if (!seesBlok(S.blokMap[t.blok_id])) return toast('Tag ini bukan bagian pekerjaan akun Anda.'); return tagSheet(id, null, () => openScan(shell)); }

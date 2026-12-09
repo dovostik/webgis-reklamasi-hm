@@ -113,3 +113,6 @@ end $$;
 
 revoke all on function public.tim__cek(uuid, uuid), public.tim__paket(uuid) from public, anon, authenticated;
 grant execute on function public.tim_gabung(uuid, text, text, uuid), public.tim_paket(uuid, uuid), public.tim_kirim(uuid, uuid, jsonb) to anon, authenticated;
+
+-- tim_kirim2: anggota yang bergabung tanpa sinyal didaftarkan saat data pertama sampai (dari HP crew atau HP GL)
+-- (lihat migrasi tim_kirim2_offline)

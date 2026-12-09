@@ -35,6 +35,7 @@ function replayOutbox() {
   for (const o of outbox) {
     if (o.op === 'insert') applyLocal('insert', o.t, o.rows.map(r => ({ ...r, _pending: true, at: r.at || o.at, created_at: r.created_at || o.at })), null, null, true);
     else if (o.op === 'update') applyLocal('update', o.t, null, o.match, o.patch, true);
+    else if (o.op === 'rpc') (o.local || []).forEach(x => x.op === 'insert' ? applyLocal('insert', x.t, [].concat(x.rows).map(r => ({ ...r, _pending: true })), null, null, true) : applyLocal('update', x.t, null, x.match, x.patch, true));
   }
 }
 // ---------- mode "Lihat sebagai" (khusus administrator): tampilan mengikuti akun lain, hanya melihat ----------
@@ -97,6 +98,13 @@ export async function upd(t, match, patch, opts = {}) {
     throw e;
   }
 }
+// panggil fungsi server; tanpa sinyal: antre di HP dan perubahan lokalnya langsung tampil (local: [{op, t, rows | match, patch}])
+export async function rpcOrQueue(fn, args, local = []) {
+  if (viewing()) throw roErr();
+  const apply = pend => { local.forEach(x => x.op === 'insert' ? applyLocal('insert', x.t, [].concat(x.rows).map(r => pend ? { ...r, _pending: true } : r), null, null, true) : applyLocal('update', x.t, null, x.match, x.patch, true)); derive(); saveSnap(); };
+  try { const r = await SB.rpc(fn, args); apply(false); return { sent: true, r }; }
+  catch (e) { if (!e.net) throw e; outbox.push({ op: 'rpc', fn, args, local, at: new Date().toISOString() }); saveOB(); apply(true); netState(false); return { sent: false }; }
+}
 let flushing = false;
 export async function flush() {
   if (flushing || !outbox.length) return; flushing = true;
@@ -106,6 +114,7 @@ export async function flush() {
       try {
         if (o.op === 'upload') { const b = await blobGet(o.key); if (b) await SB.upload(o.bucket, o.path, b); await blobDel(o.key); }
         else if (o.op === 'insert') await SB.insert(o.t, o.rows.map(r => { const x = { ...r }; delete x._pending; return x; }));
+        else if (o.op === 'rpc') await SB.rpc(o.fn, o.args);
         else await SB.update(o.t, o.match, o.patch);
         outbox.shift(); saveOB();
       }
@@ -195,7 +204,7 @@ export function scanQR(title = 'Arahkan kamera ke QR tag') {
     const done = v => { stop = true; stopCam(); w.remove(); res(v); };
     const fail = t => { msg.innerHTML = t; msg.style.color = '#FFB4A9'; retry.hidden = false; };
     w.querySelector('#qCancel').addEventListener('click', () => done(null));
-    w.querySelector('#qOk').addEventListener('click', () => { const v = w.querySelector('#qManual').value.trim(); if (v) done(/^HM[KS]1/.test(v) ? v : normTag(v.toUpperCase())); });
+    w.querySelector('#qOk').addEventListener('click', () => { const v = w.querySelector('#qManual').value.trim(); if (v) done(/^HM[KST][12]/.test(v) ? v : normTag(v.toUpperCase())); });
     const tick = () => {
       if (stop || !stream) return;
       if (video.readyState >= 2 && video.videoWidth) {
@@ -204,7 +213,7 @@ export function scanQR(title = 'Arahkan kamera ke QR tag') {
         ctx.drawImage(video, (vw - sz) / 2, (vh - sz) / 2, sz, sz, 0, 0, 480, 480);
         const img = ctx.getImageData(0, 0, 480, 480);
         const code = window.jsQR && window.jsQR(img.data, 480, 480, { inversionAttempts: 'attemptBoth' });
-        if (code && code.data) { if (navigator.vibrate) navigator.vibrate(80); const t = code.data.trim(); return done(/^HM[KS]1/.test(t) ? t : normTag(t)); }
+        if (code && code.data) { if (navigator.vibrate) navigator.vibrate(80); const t = code.data.trim(); return done(/^HM[KST][12]/.test(t) ? t : normTag(t)); }
       }
       requestAnimationFrame(tick);
     };
@@ -239,7 +248,7 @@ export function scanQR(title = 'Arahkan kamera ke QR tag') {
           if (code && code.data) { found = code.data.trim(); break; }
         }
         if (!found) { msg.style.color = '#FFB4A9'; msg.textContent = 'QR tidak terbaca di foto. Ambil foto lebih dekat, tegak lurus, dan tidak silau.'; return; }
-        if (navigator.vibrate) navigator.vibrate(80); done(/^HM[KS]1/.test(found) ? found : normTag(found));
+        if (navigator.vibrate) navigator.vibrate(80); done(/^HM[KST][12]/.test(found) ? found : normTag(found));
       } catch (x) { msg.style.color = '#FFB4A9'; msg.textContent = 'Foto tidak bisa dibaca.'; }
     });
     start();
