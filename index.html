@@ -17,6 +17,18 @@
 <script src="lib/jsQR.js"></script>
 <script src="lib/qrcode.min.js"></script>
 <script type="module" src="js/app.js"></script>
-<script>if('serviceWorker' in navigator && location.protocol==='https:'){navigator.serviceWorker.register('sw.js').catch(()=>{})}</script>
+<script>
+// versi baru aplikasi: dipasang di latar belakang; dimuat ulang otomatis bila baru dibuka, selain itu tampil tombol "Perbarui"
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  var t0 = Date.now(), had = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then(function (r) { setInterval(function () { r.update().catch(function () {}); }, 30 * 60 * 1000); }).catch(function () {});
+  navigator.serviceWorker.addEventListener('controllerchange', function () {
+    if (!had) return; if (Date.now() - t0 < 15000) return location.reload();
+    if (document.getElementById('upd')) return; var b = document.createElement('button'); b.id = 'upd'; b.textContent = 'Versi baru tersedia · ketuk untuk memuat ulang';
+    b.style.cssText = 'position:fixed;left:50%;transform:translateX(-50%);bottom:calc(72px + env(safe-area-inset-bottom,0px));z-index:9999;background:#1D6B47;color:#fff;border:0;border-radius:20px;padding:10px 16px;font:600 14px system-ui;box-shadow:0 4px 14px rgba(0,0,0,.25)';
+    b.onclick = function () { location.reload(); }; document.body.appendChild(b);
+  });
+}
+</script>
 </body>
 </html>

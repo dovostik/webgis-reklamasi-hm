@@ -1,6 +1,6 @@
 // Lapangan: sesi inspeksi GL (jejak GPS, scan tag, foto), scan tag umum, sulam vendor.
 import { SB } from './sb.js';
-import { S, L, ins, upd, $, $$, toast, sheet, confirmSheet, uid, nm, GPS, dist, waitGPS, scanQR, pickPhoto, newMap, locateControl, uploadOrQueue, fileUrl, loadAll, isOnline, flush, pending, rpcOrQueue } from './core.js';
+import { S, L, ins, upd, $, $$, toast, sheet, confirmSheet, uid, nm, GPS, dist, waitGPS, scanQR, pickPhoto, newMap, locateControl, uploadOrQueue, fileUrl, loadAll, isOnline, flush, pending, rpcOrQueue, dropOutbox } from './core.js';
 import { encodeSesiQR, parseSesiQR, isSesiQR, collector } from './timqr.js';
 import * as G from './logic.js';
 import { role, isRole, seesBlok, route, tagColor, tagItem } from './app.js';
@@ -182,7 +182,7 @@ export function renderSesi(id, shell) {
     <div class="map short" id="smap"></div>
     ${lead || tim.length ? `<div class="card stack"><div class="row between"><h2>Tim inspeksi (${tim.length + 1} orang)</h2>${lead ? '<button class="btn ghost sm" id="tmRf">Perbarui</button>' : ''}</div>
       <div class="list"><div class="item"><i class="sw" style="background:${ZC[0]};width:14px;height:14px;border-radius:3px;flex:none"></i><div class="grow"><b>${esc(nm(s.oleh))} (ketua)</b><span>jalur 1 · ${evs.filter(e => !e.anggota_id).length} catatan</span></div></div>
-      ${tim.map((a, i) => `<div class="item"><i class="sw" style="background:${ZC[(i + 1) % ZC.length]};width:14px;height:14px;border-radius:3px;flex:none"></i><div class="grow"><b>${esc(a.nama)}</b><span>jalur ${i + 2} · ${evs.filter(e => e.anggota_id === a.id).length} catatan · ${(a.track || []).length} titik jejak</span></div>${a.selesai_at ? '<span class="pill s-ok">Selesai</span>' : lead ? `<button class="btn ghost sm" data-agx="${a.id}">Tandai selesai</button>` : '<span class="pill s-pend">Bekerja</span>'}</div>`).join('')}</div>
+      ${tim.map((a, i) => `<div class="item"><i class="sw" style="background:${ZC[(i + 1) % ZC.length]};width:14px;height:14px;border-radius:3px;flex:none"></i><div class="grow"><b>${esc(a.nama)}</b><span>jalur ${i + 2} · ${evs.filter(e => e.anggota_id === a.id).length} catatan · ${(a.track || []).length} titik jejak</span></div>${a.selesai_at ? '<span class="pill s-ok">Selesai</span>' : lead ? `<button class="btn ghost sm" data-agx="${a.id}">Tandai selesai</button>` : '<span class="pill s-pend">Bekerja</span>'}${lead ? `<button class="btn ghost sm" data-agbatal="${a.id}" style="color:var(--bad);border-color:var(--bad);margin-left:6px">Batalkan</button>` : ''}</div>`).join('')}</div>
       ${lead ? '<div class="grid2"><button class="btn" id="tmAdd">Tambah anggota (QR)</button><button class="btn ghost" id="tmGet">Terima data anggota (scan QR)</button></div><p class="note" style="margin:0">Anggota hanya mencatat di lapangan. Menutup sesi dan mengajukan BA tetap dari akun GL.</p>' : ''}</div>` : ''}
     ${verif ? `<div class="card stack"><h2>Tag GL yang diverifikasi</h2><div class="list">${glTags.map(t => { const d = dead.has(t.id), h = hidup.has(t.id); return `<a class="item" href="#" data-tag="${esc(t.id)}"><span class="tagid">${esc(t.id.slice(-6))}</span><div class="grow"><b>${d ? 'Mati lagi' : h ? 'Hidup' : 'Belum dinilai'}</b><span>${esc(G.JALUR(t.jalur))} · ${esc(G.KONDLBL[t.kondisi])}</span></div><span class="pill ${d ? 's-bad' : h ? 's-ok' : 's-idle'}">${d ? 'mati' : h ? 'hidup' : '–'}</span></a>`; }).join('')}</div></div>` : ''}
     <div class="card stack"><div class="row between"><h2>Foto kegiatan</h2><span class="small muted">${foto.length}/4 wajib</span></div><div class="photos">${[0, 1, 2, 3].map(i => `<button class="ph" data-ph="${i}" type="button" ${lead ? '' : 'disabled'} aria-label="Foto ${i + 1}">${foto[i] ? `<img data-src="${esc(foto[i])}" alt="Foto ${i + 1}">` : '+ foto'}</button>`).join('')}</div><p class="note">Ambil langsung dari kamera. Foto asli dihapus setelah scan BA bertanda tangan dikonfirmasi admin.</p></div>
@@ -223,6 +223,21 @@ export function renderSesi(id, shell) {
   });
   const tg = $('#tmGet'); if (tg) tg.addEventListener('click', () => terimaAnggota(s, () => renderSesi(id, shell)));
   const tr = $('#tmRf'); if (tr) tr.addEventListener('click', async () => { tr.disabled = true; try { await flush(); await loadAll(); } catch (e) {} renderSesi(id, shell); });
+  // batalkan anggota (uji coba / salah gabung): catatannya di sesi ini dihapus, jalurnya bisa dipakai lagi
+  $$('[data-agbatal]').forEach(bt => bt.addEventListener('click', async () => {
+    const a = tim.find(x => x.id === bt.dataset.agbatal), nEv = evs.filter(e => e.anggota_id === a.id).length;
+    if (!(await confirmSheet(`Batalkan ${esc(a.nama)} dari tim?${nEv ? ` ${nEv} catatan tag miliknya di sesi ini ikut dihapus.` : ' Belum ada catatan tag.'} Jalurnya bisa dipakai lagi untuk anggota lain. HP ${esc(a.nama)} tidak bisa mengirim data ke sesi ini lagi.`, 'Batalkan anggota', true))) return;
+    dropOutbox(o => o.op === 'rpc' && o.args?.p_anggota === a.id);
+    const tagsHp = new Set(S.tag_event.filter(e => e.anggota_id === a.id && e.sesi_id === s.id).map(e => e.tag_id));
+    const local = [{ op: 'delete', t: 'tag_event', match: { anggota_id: a.id } }, { op: 'delete', t: 'sesi_anggota', match: { id: a.id } },
+      ...[...tagsHp].filter(tid => !S.tag_event.some(e => e.tag_id === tid && e.anggota_id !== a.id)).map(tid => ({ op: 'delete', t: 'tag', match: { id: tid } }))];
+    try {
+      const r = await rpcOrQueue('tim_batal_anggota', { p_anggota: a.id }, local);
+      if (a.zona) { try { const ZK = 'hm-tim-' + s.id, c = JSON.parse(localStorage.getItem(ZK) || 'null') || {}; c.z = a.zona; localStorage.setItem(ZK, JSON.stringify(c)); } catch (e) {} }
+      if (r.sent) { try { await loadAll(); } catch (e) {} }
+      toast(`${a.nama} dibatalkan.${r.sent ? '' : ' Tersimpan di HP, dikirim saat ada sinyal.'}`, 3500); renderSesi(id, shell);
+    } catch (e) { toast(e.body?.message || e.message, 4500); }
+  }));
   $$('[data-agx]').forEach(bt => bt.addEventListener('click', async () => {
     const a = tim.find(x => x.id === bt.dataset.agx);
     if (!(await confirmSheet(`Tandai ${esc(a.nama)} selesai? Pakai ini hanya jika HP-nya mati atau ia sudah pulang. Catatan yang belum terkirim dari HP itu bisa tidak terhitung.`, 'Tandai selesai'))) return;

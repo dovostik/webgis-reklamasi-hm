@@ -109,6 +109,7 @@ function renderLogin(msg = '') {
       <button class="btn block" type="submit">Masuk</button>
       <button type="button" class="btn ghost block" id="lForgot">Lupa kata sandi?</button></form>
     <div class="card stack"><h2 style="margin:0">Tim inspeksi lapangan</h2><p class="small" style="margin:0">Crew yang ikut inspeksi GL tidak perlu login. Scan QR "Tambah anggota" yang ditampilkan di HP GL.</p><button type="button" class="btn block" id="lTim">Ikut inspeksi GL (scan QR)</button></div>
+    <p class="small muted" style="text-align:center;margin:0"><span id="appV"></span> · <a href="#" id="lUpd">Perbarui aplikasi</a></p>
     ${demo ? `<div class="card stack"><h3>Mode demo</h3><p class="note">Data hanya tersimpan di HP ini. Pilih akun:</p><div class="list">${demoUsers.map(p => `<button class="item" data-demo="${esc(p.email)}" style="text-align:left;font:inherit;width:100%"><div class="grow"><b>${esc(p.nama)}</b><span>${esc(G.ROLE_LBL[p.role])}</span></div></button>`).join('')}</div></div>` : ''}
   </div></main>`;
   $('#lf').addEventListener('submit', async e => {
@@ -120,8 +121,17 @@ function renderLogin(msg = '') {
   $$('[data-demo]').forEach(b => b.addEventListener('click', async () => { await SB.login(b.dataset.demo, ''); await boot(); }));
   $('#lForgot').addEventListener('click', () => forgotSheet($('#le').value.trim()));
   $('#lTim').addEventListener('click', async () => { const m = await import('./tamu.js'); m.mulaiTamu(app); });
+  appVersi(); $('#lUpd').addEventListener('click', e => { e.preventDefault(); perbaruiApp(); });
 }
 const APP_URL = () => location.origin + location.pathname;
+// versi aplikasi yang tersimpan di HP + paksa ambil versi terbaru (butuh sinyal)
+export function appVersi() { try { caches.keys().then(ks => { const v = ks.filter(k => /^hm-v\d+$/.test(k)).sort().pop(); const el = document.getElementById('appV'); if (el) el.textContent = 'Versi ' + (v ? v.replace('hm-', '') : 'web'); }); } catch (e) {} }
+export async function perbaruiApp() {
+  if (!navigator.onLine) return toast('Perbarui aplikasi butuh sinyal.');
+  if (!(await confirmSheet('Ambil versi aplikasi terbaru? Data yang belum terkirim tetap aman di HP.', 'Perbarui'))) return;
+  try { const regs = await navigator.serviceWorker?.getRegistrations?.() || []; await Promise.all(regs.map(r => r.unregister())); const ks = await caches.keys(); await Promise.all(ks.filter(k => k !== 'hm-tiles').map(k => caches.delete(k))); } catch (e) {}
+  location.reload();
+}
 function forgotSheet(em0 = '') {
   sheet(`<form class="stack" id="fg"><h2>Lupa kata sandi</h2><p class="small" style="margin:0">Masukkan email akun Anda. Link untuk membuat kata sandi baru dikirim ke email tersebut dan berlaku 1 jam.</p>
     <label class="f" for="fgE">Email<input id="fgE" type="email" inputmode="email" autocomplete="username" value="${esc(em0)}" required></label>
@@ -664,9 +674,10 @@ function renderAkun() {
   shell('Akun saya', null, `<div class="stack"><div class="card stack"><dl class="kv"><dt>Nama</dt><dd>${esc(S.me.nama)}</dd><dt>Jabatan</dt><dd>${esc(S.me.jabatan || '–')}</dd><dt>Peran</dt><dd>${esc(G.ROLE_LBL[role()])}</dd><dt>Email</dt><dd>${esc(SB.user()?.email || '–')}</dd></dl>
     <button class="btn ghost block" id="pwChg">Ganti kata sandi</button></div>
     ${jobPendingCard()}
-    <div class="card stack"><button class="btn ghost block" id="sync">Perbarui data</button><button class="btn bad block" id="out">Keluar</button>
+    <div class="card stack"><button class="btn ghost block" id="sync">Perbarui data</button><button class="btn ghost block" id="updApp">Perbarui aplikasi</button><p class="small muted" style="margin:0;text-align:center" id="appV"></p><button class="btn bad block" id="out">Keluar</button>
     <p class="note">Pasang di layar utama: buka menu browser lalu pilih "Tambahkan ke layar utama".</p></div></div>`);
   $('#sync').addEventListener('click', async () => { await flush(); await loadAll(); toast('Data diperbarui.'); });
+  appVersi(); $('#updApp').addEventListener('click', perbaruiApp);
   $('#out').addEventListener('click', async () => { if (pending() && !(await confirmSheet('Masih ada data yang belum terkirim. Tetap keluar?', 'Keluar', true))) return; await SB.logout(); location.hash = ''; renderLogin(); });
   $('#pwChg').addEventListener('click', pwSheet);
   bindJobPending();

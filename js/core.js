@@ -35,7 +35,7 @@ function replayOutbox() {
   for (const o of outbox) {
     if (o.op === 'insert') applyLocal('insert', o.t, o.rows.map(r => ({ ...r, _pending: true, at: r.at || o.at, created_at: r.created_at || o.at })), null, null, true);
     else if (o.op === 'update') applyLocal('update', o.t, null, o.match, o.patch, true);
-    else if (o.op === 'rpc') (o.local || []).forEach(x => x.op === 'insert' ? applyLocal('insert', x.t, [].concat(x.rows).map(r => ({ ...r, _pending: true })), null, null, true) : applyLocal('update', x.t, null, x.match, x.patch, true));
+    else if (o.op === 'rpc') (o.local || []).forEach(x => x.op === 'insert' ? applyLocal('insert', x.t, [].concat(x.rows).map(r => ({ ...r, _pending: true })), null, null, true) : applyLocal(x.op, x.t, null, x.match, x.patch, true));
   }
 }
 // ---------- mode "Lihat sebagai" (khusus administrator): tampilan mengikuti akun lain, hanya melihat ----------
@@ -77,7 +77,8 @@ export async function fileUrl(bucket, path) {
 }
 function applyLocal(op, t, rows, match, patch, quiet) {
   S[t] = S[t] || [];
-  if (op === 'insert') [].concat(rows).forEach(r => { const k = pkOf(t); const i = S[t].findIndex(x => x[k] === r[k]); if (i >= 0) S[t][i] = { ...S[t][i], ...r }; else S[t].push(r); });
+  if (op === 'delete') S[t] = S[t].filter(r => !Object.entries(match).every(([k, v]) => String(r[k]) === String(v)));
+  else if (op === 'insert') [].concat(rows).forEach(r => { const k = pkOf(t); const i = S[t].findIndex(x => x[k] === r[k]); if (i >= 0) S[t][i] = { ...S[t][i], ...r }; else S[t].push(r); });
   else S[t].forEach((r, i) => { if (Object.entries(match).every(([k, v]) => String(r[k]) === String(v))) S[t][i] = { ...r, ...(rows && rows.find(x => x[pkOf(t)] === r[pkOf(t)]) || patch) }; });
   if (!quiet) { derive(); saveSnap(); }
 }
@@ -101,10 +102,12 @@ export async function upd(t, match, patch, opts = {}) {
 // panggil fungsi server; tanpa sinyal: antre di HP dan perubahan lokalnya langsung tampil (local: [{op, t, rows | match, patch}])
 export async function rpcOrQueue(fn, args, local = []) {
   if (viewing()) throw roErr();
-  const apply = pend => { local.forEach(x => x.op === 'insert' ? applyLocal('insert', x.t, [].concat(x.rows).map(r => pend ? { ...r, _pending: true } : r), null, null, true) : applyLocal('update', x.t, null, x.match, x.patch, true)); derive(); saveSnap(); };
+  const apply = pend => { local.forEach(x => x.op === 'insert' ? applyLocal('insert', x.t, [].concat(x.rows).map(r => pend ? { ...r, _pending: true } : r), null, null, true) : applyLocal(x.op, x.t, null, x.match, x.patch, true)); derive(); saveSnap(); };
   try { const r = await SB.rpc(fn, args); apply(false); return { sent: true, r }; }
   catch (e) { if (!e.net) throw e; outbox.push({ op: 'rpc', fn, args, local, at: new Date().toISOString() }); saveOB(); apply(true); netState(false); return { sent: false }; }
 }
+// buang antrean yang belum terkirim (mis. data anggota tim yang dibatalkan)
+export function dropOutbox(pred) { const n = outbox.length; outbox = outbox.filter(o => !pred(o)); saveOB(); return n - outbox.length; }
 let flushing = false;
 export async function flush() {
   if (flushing || !outbox.length) return; flushing = true;
