@@ -140,32 +140,53 @@ function rapiSheet(kode, shell) {
   if (!tuj.length) return toast(`Tidak ada bedengan ${T} lain${T === 'BST' ? ' di cluster yang sama' : ''} yang masih ada tempat.`, 3500);
   sheet(`<form class="stack" id="rp" novalidate><h2>Pindah dari ${esc(kode)}</h2><p class="small" style="margin:0">${esc(T)}${b.cluster === 'BF' ? ' Fastgrow' : b.cluster === 'BL' ? ' Lokal' : ''} · ${fmt(L.fill(kode))} bibit. Umur bibit <b>tidak berubah</b> (tanggal masuk tetap), jadi yang sudah siap kirim tetap siap kirim.</p>
     <label class="f" for="rpT">Bedengan tujuan<select id="rpT">${tuj.map(x => `<option value="${x.k}">${esc(x.k)} · ${x.isi ? `terisi ${fmt(x.isi)}, ` : 'kosong, '}muat ${fmt(x.room)}</option>`).join('')}</select></label>
-    <div class="list">${ls.map((l, i) => `<div class="item"><div class="grow"><b>${esc(jn(l.jenis))}</b><span>${fmt(l.jumlah)} · masuk ${tgl(l.tgl_masuk)}</span></div><input type="number" min="0" max="${l.jumlah}" inputmode="numeric" data-ri="${i}" style="width:96px" aria-label="Jumlah ${esc(jn(l.jenis))}"></div>`).join('')}</div>
-    <div class="row between"><button type="button" class="btn ghost sm" id="rpAll">Pindah semua</button><b id="rpSum"></b></div>
+    <p class="note" style="margin:0">Jumlah di catatan hanya perkiraan (polybag lebar × panjang). Isi jumlah <b>hasil hitung fisik</b> yang dipindah; boleh lebih dari catatan. Mati/afkir yang ditemukan saat pindah dicatat terpisah dan tidak ikut dipindah.</p>
+    ${ls.map((l, i) => `<div class="sec" data-rl="${i}"><div class="row between"><b>${esc(jn(l.jenis))}</b><span class="small muted">catatan ${fmt(l.jumlah)} · masuk ${tgl(l.tgl_masuk)}</span></div>
+      <div class="grid2" style="grid-template-columns:1fr 1fr 1fr"><label class="f">Dipindah<input type="number" min="0" inputmode="numeric" data-ri="${i}" aria-label="Dipindah ${esc(jn(l.jenis))}"></label><label class="f">Mati<input type="number" min="0" inputmode="numeric" data-rm="${i}" placeholder="0"></label><label class="f">Afkir<input type="number" min="0" inputmode="numeric" data-ra="${i}" placeholder="0"></label></div>
+      <p class="small" data-rs="${i}" style="margin:4px 0 0"></p>
+      <label style="display:flex;gap:10px;align-items:center;font-weight:600" data-rkw="${i}" hidden><input type="checkbox" data-rk="${i}" style="width:22px;height:22px;min-height:0;flex:none;margin:0"> <span data-rkt="${i}"></span></label></div>`).join('')}
+    <label class="f" for="rpC" id="rpCW" hidden>Catatan selisih hitung <small>wajib</small><input id="rpC" placeholder="mis. hitungan awal perkiraan polybag lebar × panjang"></label>
+    <div class="row between"><button type="button" class="btn ghost sm" id="rpAll">Isi sesuai catatan</button><b id="rpSum"></b></div>
     ${crewName()}<p class="err" id="rpE" hidden></p><div class="grid2"><button type="button" class="btn ghost" data-close>Batal</button><button class="btn" type="submit">Pindahkan</button></div></form>`, (box, close) => {
     const q = s => box.querySelector(s), inp = [...box.querySelectorAll('[data-ri]')], room = () => tuj.find(x => x.k === q('#rpT').value).room;
-    const tot = () => inp.reduce((a, x) => a + (Math.round(Number(x.value)) || 0), 0), show = () => { q('#rpSum').textContent = `Dipindah ${fmt(tot())} · muat ${fmt(room())}`; };
+    const num = el => Math.max(0, Math.round(Number(el.value)) || 0);
+    const rec = i => { const l = ls[i], n = num(inp[i]), m = num(box.querySelector(`[data-rm="${i}"]`)), a = num(box.querySelector(`[data-ra="${i}"]`)), all = n + m + a, d = l.jumlah - all, kos = d > 0 && all > 0 && box.querySelector(`[data-rk="${i}"]`).checked; return { l, n, m, a, all, d, lebih: d < 0, kos }; };
+    const tot = () => inp.reduce((a, x, i) => a + rec(i).n, 0);
+    const show = () => {
+      let sel = false;
+      ls.forEach((l, i) => { const r = rec(i); box.querySelector(`[data-rs="${i}"]`).innerHTML = r.lebih ? `<b style="color:var(--warn)">Lebih ${fmt(-r.d)}</b> dari catatan ${fmt(l.jumlah)} (dicatat sebagai selisih hitung)` : r.all ? `Tersisa di ${esc(kode)} <b>${fmt(r.d)}</b>` : '';
+        const kw = box.querySelector(`[data-rkw="${i}"]`); kw.hidden = !(r.d > 0 && r.all > 0); box.querySelector(`[data-rkt="${i}"]`).textContent = `Sisa ${fmt(r.d)} tidak ada fisiknya (selisih hitung, lot ini jadi 0)`;
+        if (r.lebih || r.kos) sel = true; });
+      q('#rpCW').hidden = !sel; q('#rpSum').textContent = `Dipindah ${fmt(tot())} · muat ${fmt(room())}`;
+    };
     const fill = () => { let r = room(); inp.forEach((x, i) => { const k = Math.min(ls[i].jumlah, r); x.value = k; r -= k; }); show(); };
-    fill(); q('#rpT').addEventListener('change', fill); q('#rpAll').addEventListener('click', fill); inp.forEach(x => x.addEventListener('input', show));
+    fill(); q('#rpT').addEventListener('change', fill); q('#rpAll').addEventListener('click', fill); box.querySelectorAll('[data-ri],[data-rm],[data-ra],[data-rk]').forEach(x => x.addEventListener('input', show));
     q('#rp').addEventListener('submit', async e => {
       e.preventDefault(); const er = q('#rpE'), fail = m => { er.textContent = m; er.hidden = false; };
       const to = q('#rpT').value, who = getCrew(box); if (!who) return fail('Isi nama pencatat.');
-      const bad = inp.find((x, i) => !(Number(x.value) >= 0) || Number(x.value) > ls[i].jumlah); if (bad) return fail(`${jn(ls[+bad.dataset.ri].jenis)} hanya ${fmt(ls[+bad.dataset.ri].jumlah)}.`);
-      if (!tot()) return fail('Isi jumlah yang dipindah.'); if (tot() > room()) return fail(`${to} hanya muat ${fmt(room())} lagi.`);
+      const R = ls.map((l, i) => rec(i)), cat = q('#rpC').value.trim();
+      const mm = R.find(r => r.m + r.a > r.l.jumlah); if (mm) return fail(`${jn(mm.l.jenis)}: mati + afkir melebihi catatan ${fmt(mm.l.jumlah)}.`);
+      if (!tot() && !R.some(r => r.m || r.a)) return fail('Isi jumlah yang dipindah.'); if (tot() > room()) return fail(`${to} hanya muat ${fmt(room())} lagi.`);
+      if (R.some(r => r.lebih || r.kos) && !cat) return fail('Isi catatan selisih hitung.');
       const bt = q('button[type=submit]'); bt.disabled = true;
       try {
-        for (const x of inp) {
-          const n = Math.round(Number(x.value)) || 0; if (!n) continue; const l = ls[+x.dataset.ri];
+        for (const r of R) {
+          const { l, n, m, a, all, lebih, kos } = r; if (!all) continue;
+          if (m) await ins('lot_log', { lot_id: l.id, tipe: 'mati', n: m, ket: 'saat pindah ke ' + to, oleh: S.me.id, nama_pencatat: who });
+          if (a) await ins('lot_log', { lot_id: l.id, tipe: 'afkir', n: a, ket: 'saat pindah ke ' + to, oleh: S.me.id, nama_pencatat: who });
+          if (lebih) await ins('lot_log', { lot_id: l.id, tipe: 'opname', n: all - l.jumlah, ket: 'selisih hitung saat pindah (lebih): ' + cat, oleh: S.me.id, nama_pencatat: who });
+          if (kos) await ins('lot_log', { lot_id: l.id, tipe: 'opname', n: -(l.jumlah - all), ket: 'selisih hitung saat pindah (kurang): ' + cat, oleh: S.me.id, nama_pencatat: who });
+          if (!n) { await upd('lot', { id: l.id }, { jumlah: lebih || kos ? 0 : l.jumlah - all }); continue; }
           // gabung ke lot di tujuan bila jenis, tanggal masuk, tanggal sapih, dan sumbernya sama
           const same = S.lot.find(y => y.bedengan === to && y.jumlah > 0 && y.jenis === l.jenis && y.tgl_masuk === l.tgl_masuk && y.tgl_sapih === l.tgl_sapih && (y.sumber || 'mandiri') === (l.sumber || 'mandiri'));
           let tid;
           if (same) { tid = same.id; await upd('lot', { id: same.id }, { jumlah: same.jumlah + n }); }
           else { tid = uid(); await ins('lot', { id: tid, bedengan: to, jenis: l.jenis, jumlah: n, tgl_sapih: l.tgl_sapih, tgl_masuk: l.tgl_masuk, sumber: l.sumber || 'mandiri', beli_id: l.beli_id || null, created_by: S.me.id }); }
           await ins('lot_log', { lot_id: tid, tipe: 'pindah_masuk', n, ket: 'rapikan stok, dari ' + kode, oleh: S.me.id, nama_pencatat: who });
-          await upd('lot', { id: l.id }, { jumlah: l.jumlah - n });
+          await upd('lot', { id: l.id }, { jumlah: lebih || kos ? 0 : l.jumlah - all });
           await ins('lot_log', { lot_id: l.id, tipe: 'pindah_keluar', n, ket: 'rapikan stok, ke ' + to, oleh: S.me.id, nama_pencatat: who });
         }
-        close(); toast(`${fmt(tot())} bibit dipindah ${kode} → ${to}.`, 3000); renderNursery(shell);
+        const md = R.reduce((s, r) => s + r.m + r.a, 0); close(); toast(`${fmt(tot())} bibit dipindah ${kode} → ${to}.${md ? ` Mati/afkir ${fmt(md)} tercatat.` : ''}`, 3500); renderNursery(shell);
       } catch (x) { bt.disabled = false; fail(x.message); }
     });
   });
@@ -213,7 +234,8 @@ function fillSheet(kode, shell) {
   sheet(`<form class="stack" id="fs"><h2>Isi ${esc(kode)}</h2><p class="small" style="margin:0">${esc(T)}${pj ? ' (pinjaman)' : ''} · terisi ${fmt(L.fill(kode))} / ${fmt(cap)} · sisa tempat <b>${fmt(room)}</b></p>
     <div class="seg" role="group" aria-label="Asal bibit"><button type="button" data-m="prev" class="${mode === 'prev' ? 'on' : ''}">Dari ${prev.toLowerCase()}</button><button type="button" data-m="sama" class="${mode === 'sama' ? 'on' : ''}">Dari ${T === 'BST' ? 'BST' : 'pembesaran'} lain</button>${T === 'BST' ? '<button type="button" data-m="beli">Pembelian</button>' : ''}</div>
     <div id="fsBody"><label class="f" for="fsL">Lot asal<select id="fsL">${opts()}</select></label><p class="note" id="fsNone" hidden></p>
-      <label class="f" for="fsN">Jumlah dipindah<input id="fsN" type="number" min="1" inputmode="numeric"></label>
+      <label class="f" for="fsN">Jumlah dipindah <small>hasil hitung fisik, boleh lebih dari catatan</small><input id="fsN" type="number" min="1" inputmode="numeric"></label>
+      <div class="grid2"><label class="f" for="fsMt">Mati saat pindah<input id="fsMt" type="number" min="0" inputmode="numeric" placeholder="0"></label><label class="f" for="fsAf">Afkir saat pindah<input id="fsAf" type="number" min="0" inputmode="numeric" placeholder="0"></label></div>
       <label class="f" for="fsA" id="fsAW" hidden>Alasan pindah lebih awal <small>${T === 'BST' ? 'wajib · perlu persetujuan SPV atau Suptend' : 'wajib'}</small><input id="fsA" placeholder="mis. bibit sudah cukup tinggi, pembesaran penuh"></label>
       <div id="fsSel" class="sec" hidden><label style="display:flex;gap:10px;align-items:center;font-weight:600" id="fsSisaW"><input type="checkbox" id="fsSisa" style="width:22px;height:22px;min-height:0;flex:none;margin:0"> <span id="fsSisaT"></span></label>
         <label class="f" for="fsC">Catatan selisih <small>wajib</small><input id="fsC" placeholder="mis. toleransi hitungan"></label></div>
@@ -227,31 +249,35 @@ function fillSheet(kode, shell) {
       const l = S.lot.find(x => x.id === q('#fsL').value); if (!l) { q('#fsAW').hidden = true; q('#fsInfo').textContent = ''; return; }
       const early = mode === 'prev' && !L.stage(l).due; q('#fsAW').hidden = !early; q('#fsOk').textContent = early && T === 'BST' ? 'Ajukan izin' : 'Pindahkan';
       if (!q('#fsN').value) q('#fsN').value = Math.max(0, Math.min(l.jumlah, room));
-      const n = Math.round(Number(q('#fsN').value) || 0), d = l.jumlah - n; q('#fsSel').hidden = !(n > 0 && d !== 0); q('#fsSisaW').hidden = d <= 0;
+      const n = Math.round(Number(q('#fsN').value) || 0), d = l.jumlah - n - (Math.max(0, Math.round(Number(q('#fsMt').value)) || 0)) - (Math.max(0, Math.round(Number(q('#fsAf').value)) || 0)); q('#fsSel').hidden = !(n > 0 && d !== 0); q('#fsSisaW').hidden = d <= 0;
       q('#fsSisaT').textContent = d > 0 ? `Sisa ${fmt(d)} di ${l.bedengan} tidak ada fisiknya (selisih hitung, lot asal jadi 0)` : ''; if (d < 0) q('#fsSel').querySelector('small').textContent = `wajib · fisik lebih ${fmt(-d)} dari catatan`;
       q('#fsInfo').textContent = mode === 'prev' ? `Umur ${T === 'BST' ? 'BST' : 'pembesaran'} mulai dihitung hari ini.` : `Tanggal masuk tetap ${tgl(l.tgl_masuk)}, umur tidak mundur.`;
     };
     box.querySelectorAll('[data-m]').forEach(x => x.addEventListener('click', () => { mode = x.dataset.m; box.querySelectorAll('[data-m]').forEach(y => y.classList.toggle('on', y === x)); if (mode !== 'beli') { q('#fsL').innerHTML = opts(); q('#fsN').value = ''; } sync(); }));
-    q('#fsL').addEventListener('change', () => { q('#fsN').value = ''; sync(); }); q('#fsN').addEventListener('input', sync); sync();
+    q('#fsL').addEventListener('change', () => { q('#fsN').value = ''; sync(); }); q('#fsN').addEventListener('input', sync); q('#fsMt').addEventListener('input', sync); q('#fsAf').addEventListener('input', sync); sync();
     q('#fs').addEventListener('submit', async e => {
       e.preventDefault(); const er = q('#fsE'), fail = m => { er.textContent = m; er.hidden = false; };
       const l = S.lot.find(x => x.id === q('#fsL').value); if (!l) return fail('Pilih lot asal.');
       const n = Math.round(Number(q('#fsN').value)); const who = getCrew(box); if (!who) return fail('Isi nama pencatat.');
       if (!(n > 0)) return fail('Isi jumlah.'); if (n > room) return fail(`Bedengan ini hanya muat ${fmt(room)} lagi.`);
-      const lebih = n > l.jumlah, buang = n < l.jumlah && q('#fsSisa').checked, cat = q('#fsC').value.trim();
-      if ((lebih || buang) && !cat) return fail(lebih ? `Fisik ${fmt(n - l.jumlah)} lebih banyak dari catatan lot asal. Isi catatan selisihnya.` : 'Isi catatan selisih untuk sisa yang tidak ada fisiknya.');
+      const mt = Math.max(0, Math.round(Number(q('#fsMt').value)) || 0), af = Math.max(0, Math.round(Number(q('#fsAf').value)) || 0), all = n + mt + af;
+      if (mt + af > l.jumlah) return fail(`Mati + afkir melebihi catatan ${fmt(l.jumlah)}.`);
+      const lebih = all > l.jumlah, buang = all < l.jumlah && q('#fsSisa').checked, cat = q('#fsC').value.trim();
+      if ((lebih || buang) && !cat) return fail(lebih ? `Fisik ${fmt(all - l.jumlah)} lebih banyak dari catatan lot asal. Isi catatan selisihnya.` : 'Isi catatan selisih untuk sisa yang tidak ada fisiknya.');
       const early = mode === 'prev' && !L.stage(l).due, alasan = q('#fsA').value.trim(); if (early && !alasan) return fail('Isi alasan memindah lebih awal.');
       const ls = L.lotsIn(kode); if (ls.length && !ls.some(x => x.jenis === l.jenis)) { const empty = (T === 'BST' ? L.realBST(b.cluster) : S.bedengan.filter(x => L.tahapOf(x.kode) === T)).some(x => x.status === 'aktif' && x.kode !== kode && L.fill(x.kode) === 0); if (empty || L.fill(kode) > cap / 2 || new Set(ls.map(x => x.jenis)).size >= 2) return fail(`${jn(l.jenis)} belum ada di bedengan ini. Jenis baru hanya boleh dicampur bila tidak ada bedengan kosong dan bedengan ini terisi ≤ ½.`); }
       q('#fsOk').disabled = true;
       // pembesaran → BST sebelum waktunya: perlu izin SPV atau Suptend
-      if (early && T === 'BST') { try { if (n > l.jumlah) throw new Error(`${l.bedengan} hanya ${fmt(l.jumlah)} bibit.`); await ajukanPindah(l, kode, n, alasan, who); close(); toast('Izin pindah lebih awal diajukan. Menunggu persetujuan SPV atau Suptend.', 3500); renderNursery(shell); } catch (x) { q('#fsOk').disabled = false; fail(x.net ? 'Pengajuan izin butuh sinyal.' : x.message); } return; }
+      if (early && T === 'BST') { try { if (mt || af) throw new Error('Pengajuan izin belum mencatat mati/afkir. Catat mati/afkir dari kartu bedengan, atau pakai tombol "Pindah paksa".'); if (n > l.jumlah) throw new Error(`${l.bedengan} hanya ${fmt(l.jumlah)} bibit.`); await ajukanPindah(l, kode, n, alasan, who); close(); toast('Izin pindah lebih awal diajukan. Menunggu persetujuan SPV atau Suptend.', 3500); renderNursery(shell); } catch (x) { q('#fsOk').disabled = false; fail(x.net ? 'Pengajuan izin butuh sinyal.' : x.message); } return; }
       try {
         const id = uid(); const ket = 'dari ' + l.bedengan + (early ? ` (lebih awal ${L.stage(l).left} hari: ${alasan})` : '');
         await ins('lot', { id, bedengan: kode, jenis: l.jenis, jumlah: n, tgl_sapih: l.tgl_sapih, tgl_masuk: mode === 'prev' ? G.today() : l.tgl_masuk, sumber: l.sumber || 'mandiri', beli_id: l.beli_id || null, created_by: S.me.id });
         await ins('lot_log', { lot_id: id, tipe: 'pindah_masuk', n, ket, oleh: S.me.id, nama_pencatat: who });
-        if (lebih) await ins('lot_log', { lot_id: l.id, tipe: 'opname', n: n - l.jumlah, ket: 'selisih hitung saat pindah (lebih): ' + cat, oleh: S.me.id, nama_pencatat: who });
-        if (buang) await ins('lot_log', { lot_id: l.id, tipe: 'opname', n: -(l.jumlah - n), ket: 'selisih hitung saat pindah (kurang): ' + cat, oleh: S.me.id, nama_pencatat: who });
-        await upd('lot', { id: l.id }, { jumlah: lebih || buang ? 0 : l.jumlah - n });
+        if (mt) await ins('lot_log', { lot_id: l.id, tipe: 'mati', n: mt, ket: 'saat pindah ke ' + kode, oleh: S.me.id, nama_pencatat: who });
+        if (af) await ins('lot_log', { lot_id: l.id, tipe: 'afkir', n: af, ket: 'saat pindah ke ' + kode, oleh: S.me.id, nama_pencatat: who });
+        if (lebih) await ins('lot_log', { lot_id: l.id, tipe: 'opname', n: all - l.jumlah, ket: 'selisih hitung saat pindah (lebih): ' + cat, oleh: S.me.id, nama_pencatat: who });
+        if (buang) await ins('lot_log', { lot_id: l.id, tipe: 'opname', n: -(l.jumlah - all), ket: 'selisih hitung saat pindah (kurang): ' + cat, oleh: S.me.id, nama_pencatat: who });
+        await upd('lot', { id: l.id }, { jumlah: lebih || buang ? 0 : l.jumlah - all });
         await ins('lot_log', { lot_id: l.id, tipe: 'pindah_keluar', n, ket: 'ke ' + kode + (early ? ` (lebih awal: ${alasan})` : '') + ((lebih || buang) && cat ? ' · ' + cat : ''), oleh: S.me.id, nama_pencatat: who });
         close(); toast(`${fmt(n)} ${jn(l.jenis)} dipindah dari ${l.bedengan} ke ${kode}.`); renderNursery(shell);
       } catch (x) { q('#fsOk').disabled = false; fail(x.message); }
