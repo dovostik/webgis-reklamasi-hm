@@ -306,7 +306,7 @@ export function renderSesi(id, shell) {
   });
   // foto
   $$('[data-ph]').forEach(btn => btn.addEventListener('click', async () => {
-    if (!mine) return; const i = +btn.dataset.ph; const blob = await pickPhoto(); if (!blob) return;
+    if (!mine) return; const i = +btn.dataset.ph; const blob = await pickPhoto({ gallery: true, title: 'Foto kegiatan inspeksi' }); if (!blob) return;
     const path = `${s.id}/${i + 1}-${Date.now()}.jpg`;
     try { btn.innerHTML = '…'; const how = await uploadOrQueue('foto', path, blob); const f = [...(s.foto || [])]; f[i] = path; await upd('sesi', { id: s.id }, { foto: f.filter(Boolean) }); if (how === 'queued') toast('Foto disimpan di HP, diunggah otomatis saat ada sinyal.'); renderSesi(id, shell); }
     catch (e) { toast(e.message); btn.innerHTML = '+ foto'; }
