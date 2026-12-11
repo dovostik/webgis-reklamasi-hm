@@ -29,7 +29,8 @@ const pkBlok = bid => (S.pekerjaan_khusus || []).filter(x => x.blok_id === bid &
 
 // semua tagihan vendor di satu blok
 export function tagihan(b) {
-  const out = [], ha = Number(b.ha) || 0, lnk = a => `<a href="#ba/${a.id}">${esc(a.nomor)}</a>`, pks = pkBlok(b.id);
+  // luas untuk pembayaran dibulatkan 2 desimal (sama dengan yang dipakai di lapangan)
+  const out = [], ha = Math.round((Number(b.ha) || 0) * 100) / 100, lnk = a => `<a href="#ba/${a.id}">${esc(a.nomor)}</a>`, pks = pkBlok(b.id);
   // --- ExDAS (blok BASTL / eks BASTL) ---
   const bas = S.ba.filter(a => a.blok_id === b.id && a.data?.v2 && !a.batal);
   const pot = pks.filter(x => x.vendor === 'exdas' && x.pola === 'potong');
@@ -38,7 +39,7 @@ export function tagihan(b) {
     const kp = bas.find(a => a.jenis === 'KP'), kpr = bas.find(a => a.jenis === 'KPR'), ret = kpr && S.periode.find(p => p.id === kpr.periode_id);
     pot.forEach(x => out.push({ vendor: 'exdas', kode: x.kode, key: 'pk:' + x.id, pk: x, judul: x.nama, ha: Number(x.volume), satuan: x.satuan, harga: Number(x.harga), nilai: Math.round(x.volume * x.harga), siap: true, tagih: x.tagih, potong: true, ket: `${fmt(x.volume, 2)} ${esc(x.satuan)} × Rp ${fmt(x.harga)} · ${tgl(x.tanggal)}${x.ket ? ' · ' + esc(x.ket) : ''}. Dipotong dari termin 1.` }));
     out.push({ vendor: 'exdas', kode: 't1', key: kp?.id || 't1:' + b.id, ke: 1, persen: 75, ba: kp, judul: 'Termin 1 · 75%', ha, satuan: 'Ha', harga: tH, paket: tH, nilai: Math.round(ha * tH * 0.75) - potN, potongN: potN, siap: !!kp, tagih: kp?.tagih,
-      ket: (kp ? `BA Penilaian Penyelesaian Pekerjaan ${lnk(kp)} · ${tgl(kp.created_at)}` : 'Setelah BA Penilaian Penyelesaian Pekerjaan terbit.') + ` 75% × Rp ${fmt(Math.round(ha * tH))} (${fmt(ha, 4)} Ha × Rp ${fmt(tH)}) = Rp ${fmt(Math.round(ha * tH * 0.75))}${potN ? ` − pengajiran sudah dibayar Rp ${fmt(potN)}` : ''}.` });
+      ket: (kp ? `BA Penilaian Penyelesaian Pekerjaan ${lnk(kp)} · ${tgl(kp.created_at)}` : 'Setelah BA Penilaian Penyelesaian Pekerjaan terbit.') + ` 75% × Rp ${fmt(Math.round(ha * tH))} (${fmt(ha, 2)} Ha × Rp ${fmt(tH)}) = Rp ${fmt(Math.round(ha * tH * 0.75))}${potN ? ` − pengajiran sudah dibayar Rp ${fmt(potN)}` : ''}.` });
     out.push({ vendor: 'exdas', kode: 't2', key: kpr?.id || 't2:' + b.id, ke: 2, persen: 25, ba: kpr, judul: 'Termin 2 · 25%', ha, satuan: 'Ha', harga: tH, paket: tH, nilai: Math.round(ha * tH * 0.25), siap: !!kpr && ret?.status === 'selesai', tagih: kpr?.tagih,
       ket: !kpr ? `Setelah BA Penilaian Pekerjaan Retensi terbit. 25% × Rp ${fmt(Math.round(ha * tH))} = Rp ${fmt(Math.round(ha * tH * 0.25))}.` : ret?.status === 'selesai' ? `BA ${lnk(kpr)} · sulam selesai ${tgl(ret.approved_at || kpr.created_at)}` : `BA ${lnk(kpr)} terbit; menunggu vendor menyelesaikan sulam ${L.openBlok(b.id).length} tanaman mati.` });
   }
@@ -98,7 +99,7 @@ export function pekerjaanSheet(b, cur, after) {
   sheet(`<form class="stack" id="pkf" novalidate><h2>${cur ? 'Ubah' : 'Tambah'} pekerjaan khusus · ${esc(G.blokName(b))}</h2>
     <div class="grid2"><label class="f" for="pkV">Vendor<select id="pkV">${Object.entries(VENDOR_LBL).map(([k, l]) => `<option value="${k}" ${k === v0 ? 'selected' : ''}>${l}</option>`).join('')}</select></label><label class="f" for="pkD">Tanggal<input type="date" id="pkD" value="${cur?.tanggal || G.today()}"></label></div>
     <label class="f" for="pkJ">Pekerjaan<select id="pkJ">${jp.map(r => `<option value="${esc(r.kode)}" ${r.kode === k0 ? 'selected' : ''}>${esc(r.nama)} · ${r.pola === 'potong' ? 'dipotong dari termin 1' : 'tambahan'}</option>`).join('')}</select></label>
-    <div class="grid2"><label class="f" for="pkN">Volume <small id="pkS">Ha</small><input id="pkN" type="number" step="0.0001" inputmode="decimal" value="${cur ? cur.volume : (Number(b.ha) || 0).toFixed(4)}"></label><label class="f" for="pkH">Harga /satuan (Rp)<input id="pkH" type="number" inputmode="numeric"></label></div>
+    <div class="grid2"><label class="f" for="pkN">Volume <small id="pkS">Ha</small><input id="pkN" type="number" step="0.01" inputmode="decimal" value="${cur ? cur.volume : (Number(b.ha) || 0).toFixed(2)}"></label><label class="f" for="pkH">Harga /satuan (Rp)<input id="pkH" type="number" inputmode="numeric"></label></div>
     <p class="small" id="pkT" style="margin:0"></p>
     <label class="f" for="pkK">Keterangan <small>opsional</small><input id="pkK" value="${esc(cur?.ket || '')}" placeholder="mis. hama ulat, kemarau panjang"></label>
     <label style="display:flex;gap:10px;align-items:center"><input type="checkbox" id="pkB" ${cur?.tagih ? 'checked' : ''} style="width:22px;height:22px;min-height:0;flex:none;margin:0"> <span class="small">Sudah dibayar / ditagih</span></label>
@@ -109,7 +110,7 @@ export function pekerjaanSheet(b, cur, after) {
     q('#pkJ').addEventListener('change', () => sync(true)); q('#pkD').addEventListener('change', () => sync(true)); [q('#pkN'), q('#pkH')].forEach(x => x.addEventListener('input', () => sync(false)));
     q('#pkX')?.addEventListener('click', async () => { if (!(await confirmSheet(`Hapus ${esc(cur.nama)} di ${esc(G.blokName(b))}?`, 'Hapus'))) return; try { await upd('pekerjaan_khusus', { id: cur.id }, { batal: true }, { offline: false }); toast('Dihapus.'); after && after(); } catch (x) { toast(x.message); } });
     q('#pkf').addEventListener('submit', async e => {
-      e.preventDefault(); const r = row(), vol = Number(q('#pkN').value), h = Number(q('#pkH').value), er = q('#pkE');
+      e.preventDefault(); const r = row(), vol = Math.round(Number(q('#pkN').value) * 100) / 100, h = Number(q('#pkH').value), er = q('#pkE');
       if (!(vol > 0)) { er.textContent = 'Isi volume.'; er.hidden = false; return; } if (!(h >= 0)) { er.textContent = 'Isi harga.'; er.hidden = false; return; }
       const data = { blok_id: b.id, vendor: q('#pkV').value, kode: r.kode, nama: r.nama, satuan: r.satuan || 'Ha', volume: vol, harga: h, pola: r.pola === 'potong' ? 'potong' : 'tambahan', tanggal: q('#pkD').value || G.today(), ket: q('#pkK').value.trim() || null,
         tagih: q('#pkB').checked ? (cur?.tagih || { at: new Date().toISOString(), oleh: S.me.id, ket: r.pola === 'potong' ? 'sudah dibayar' : null }) : null };
