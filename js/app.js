@@ -1,5 +1,6 @@
 // Shell aplikasi: login, menu per peran, router, beranda, peta, detail blok, admin.
 import { approveCard, bindPaksa } from './paksa.js';
+import { setujuCard, bindAjuan, menunggu as ajuanMenunggu } from './ajuan.js';
 import { blokCard as ksBlokCard, bindKS } from './kirimselesai.js';
 import { blokCard as bayarCard, bindBlokCard as bindBayar } from './bayar.js';
 import { renderVendor } from './vendor.js';
@@ -89,6 +90,7 @@ function countBadges() {
   if (isRole('admin', 'nursery')) { const m = L.matDemand().filter(x => x.kurang > 0).length; if (m) b.kirim = (b.kirim || 0) + m; }
   if (isRole('admin', 'nursery')) { const k = (S.kembali || []).filter(x => x.status === 'dikirim').length + (S.kirim_mat || []).filter(x => x.kembali_at && !x.sisa_at).length; if (k) b.tampung = k; }
   if (isRole('suptend')) { const a = S.periode.filter(p => p.status === 'menunggu_persetujuan').length; if (a) b.tugas = (b.tugas || 0); }
+  if (isRole('admin', 'spv', 'suptend')) { const n = ajuanMenunggu().length; if (n) b.tugas = (b.tugas || 0) + n; }
   return b;
 }
 // ExDAS hanya BA ExDAS (TEWEH), BUMDES hanya BA BUMDES
@@ -268,13 +270,13 @@ function renderTugas() {
   const list = tugasList().filter(x => !(x.p && x.p.status === 'pelaksanaan')); const r = role();
   const mine = urutBlok(S.blok.filter(b => seesBlok(b) && b.layer !== 'berhasil' && (b.layer !== 'bastl' || b.nama)));
   shell('Tugas', null, `<div class="stack">
-    ${approveCard()}
+    ${setujuCard()}${approveCard()}
     ${jalan.length ? `<div class="card stack"><div class="row between"><h2>Sedang berjalan</h2><span class="small muted">${jalan.length} blok</span></div><div class="list">${jalan.map(x => `<a class="item" href="#blok/${esc(x.b.id)}"><div class="grow"><b>${esc(G.blokName(x.b))} <span class="muted small">${fmt(x.b.ha, 2)} Ha</span></b><span>${esc(x.t)}${x.pr ? ` · ${x.p.tipe === 'rotasi' ? `NPK ${fmt(x.pr.used, 1)}/${fmt(x.pr.need, 1)} kg` : `${fmt(x.pr.tot)}/${fmt(x.pr.target)} bibit`}` : ''}</span>${x.pr ? `<div class="bar" style="margin-top:5px"><span style="width:${x.pr.pct}%;background:${x.p.tipe === 'rotasi' ? 'var(--pend,#4F86C6)' : 'var(--tanam,#8E44AD)'}"></span></div>` : ''}</div><span class="pill ${x.p.tipe === 'cek1' ? 's-tanam' : 's-pend'}">${x.pr ? fmt(x.pr.pct, 0) + '%' : 'berjalan'}</span></a>`).join('')}</div></div>` : ''}
     <div class="list">${list.length ? list.map(x => `<a class="item" href="${x.href || '#blok/' + esc(x.b.id)}"><div class="grow"><b>${esc(G.blokName(x.b))} <span class="muted small">${fmt(x.b.ha, 2)} Ha</span></b><span>${esc(x.t)}</span></div><span class="pill s-${x.k}">${x.p ? esc(G.STATUS_LBL[x.p.status]) : 'Jadwal'}</span></a>`).join('') : '<div class="card"><p class="muted" style="margin:0">Tidak ada tugas saat ini.</p></div>'}</div>
     <div class="card stack"><div class="row between"><h2>${isRole('exdas') || isRole('bumdes') ? 'Blok saya' : 'Semua blok kerja'}</h2><span class="small muted">${mine.length}</span></div>
       <input id="tq" placeholder="Cari nama blok" aria-label="Cari blok">
       <div class="list" id="tl">${mine.map(b => blokItem(b)).join('')}</div></div></div>`);
-  bindPaksa(renderTugas);
+  bindPaksa(renderTugas); bindAjuan(renderTugas);
   $('#tq').addEventListener('input', e => { const q = e.target.value.toLowerCase(); $('#tl').innerHTML = mine.filter(b => G.blokName(b).toLowerCase().includes(q) || (b.kode_bastl || '').toLowerCase().includes(q)).map(blokItem).join(''); });
 }
 const blokItem = b => { const s = L.blokStatus(b); return `<a class="item" href="#blok/${esc(b.id)}"><div class="grow"><b>${esc(G.blokName(b))}</b><span>${fmt(b.ha, 2)} Ha · ${b.layer === 'bastl' ? esc(b.kode_bastl) : esc(b.pit || '')}${b.layer === 'perawatan' ? ` · dirawat ${b.tgl_rotasi_terakhir ? tgl(b.tgl_rotasi_terakhir) : 'belum pernah'}` : ''}${(pr => pr && !pr.selesai ? ` · tertanam ${fmt(pr.pct, 0)}%` : '')(progresTanam(b))}${(pr => pr ? ` · rotasi ${fmt(pr.pct, 0)}%` : '')(b.layer === 'perawatan' ? L.progresRawat(rotAktif(b)) : null)}</span></div><span class="pill s-${s.k}">${esc(s.t)}</span></a>`; };

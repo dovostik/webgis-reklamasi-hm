@@ -8,6 +8,7 @@ import { denahSVG, CLC } from './denah.js';
 import { opnameCard, bindOpnameCard, activeOpname } from './opname.js';
 import { ajukanPindah, ajukanKirim, belumSiapN, nurseryCard, bindPaksa } from './paksa.js';
 import { kirimCard as ksKirimCard, bindKS } from './kirimselesai.js';
+import { perekam, langsung, ajukan, toastAju, ajuanCard, bindAjuan, ajuanLot, ajuanBed } from './ajuan.js';
 const lsGet = (k, d) => { try { return localStorage.getItem(k) ?? d; } catch (e) { return d; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
 let denahQ = '';
@@ -59,7 +60,7 @@ export function renderNursery(shell) {
   const tot = t => S.lot.filter(l => l.jumlah > 0 && L.tahapOf(l.bedengan) === t).reduce((a, l) => a + l.jumlah, 0);
   shell('Nursery', null, `<div class="stack">
     <div class="tiles"><div class="tile"><span>Siap kirim</span><b>${fmt(tr)}</b><span>≥ 1 minggu di BST</span></div><div class="tile"><span>Penyapihan</span><b>${fmt(tot('Penyapihan'))}</b><span>bibit</span></div><div class="tile"><span>Pembesaran</span><b>${fmt(tot('Pembesaran'))}</b><span>bibit</span></div><div class="tile"><span>Pindah tahap</span><b>${due.length}</b><span>lot jatuh tempo</span></div></div>
-    ${nurseryCard('pindah')}
+    ${ajuanCard()}${nurseryCard('pindah')}
     ${kelompokCard()}
     ${(() => { const v = lsGet('hm-nview', 'denah'); return `<div class="row between"><div class="seg" role="group" aria-label="Tampilan" style="min-width:200px"><button type="button" data-nv="denah" class="${v === 'denah' ? 'on' : ''}" aria-pressed="${v === 'denah'}">Denah</button><button type="button" data-nv="peta" class="${v === 'peta' ? 'on' : ''}" aria-pressed="${v === 'peta'}">Peta asli</button></div>${v === 'denah' ? '<div class="row" style="gap:6px"><button class="btn ghost sm" id="dnOut" aria-label="Perkecil">−</button><button class="btn ghost sm" id="dnIn" aria-label="Perbesar">+</button></div>' : ''}</div>
     ${v === 'denah' ? `<input id="dnQ" type="search" placeholder="Cari kode bedengan atau jenis, mis. BF-03 atau sengon" value="${esc(denahQ)}" aria-label="Cari bedengan"><div class="chips" id="dnHits"></div><div class="dn-wrap" id="dnWrap"></div><p class="note" id="dnFac" style="margin:0"></p>` : '<div class="map" id="nmap"></div>'}`; })()}
@@ -71,7 +72,7 @@ export function renderNursery(shell) {
     ${can ? '<p class="note">Tap bedengan di peta untuk mencatat lot baru, mati/afkir, atau pindah tahap.</p>' : ''}</div>`);
   $$('[data-nv]').forEach(b => b.addEventListener('click', () => { lsSet('hm-nview', b.dataset.nv); renderNursery(shell); }));
   $$('[data-kg]').forEach(r => r.addEventListener('click', () => { const k = r.dataset.kg, open = r.classList.toggle('open'); $$(`[data-kgj="${k}"]`).forEach(x => x.hidden = !open); }));
-  if (lsGet('hm-nview', 'denah') === 'denah') { bindDenah(shell); $$('[data-bed]').forEach(a => { if (!a.closest('#dnWrap')) a.addEventListener('click', e => { e.preventDefault(); bedSheet(a.dataset.bed, shell); }); }); bindBeli(document.getElementById('main'), () => renderNursery(shell)); bindOpnameCard(); bindPaksa(() => renderNursery(shell)); return; }
+  if (lsGet('hm-nview', 'denah') === 'denah') { bindDenah(shell); $$('[data-bed]').forEach(a => { if (!a.closest('#dnWrap')) a.addEventListener('click', e => { e.preventDefault(); bedSheet(a.dataset.bed, shell); }); }); bindBeli(document.getElementById('main'), () => renderNursery(shell)); bindOpnameCard(); bindPaksa(() => renderNursery(shell)); bindAjuan(() => renderNursery(shell)); return; }
   const map = newMap($('#nmap'), { maxZoom: 23 });
   const grp = window.L.featureGroup();
   S.nursery_fitur.forEach(f => {
@@ -87,19 +88,21 @@ export function renderNursery(shell) {
   if (nurseryView) map.setView(nurseryView.c, nurseryView.z); else if (grp.getLayers().length) map.fitBounds(grp.getBounds(), { padding: [6, 6] });
   map.on('moveend', () => { nurseryView = { c: map.getCenter(), z: map.getZoom() }; });
   $$('[data-bed]').forEach(a => a.addEventListener('click', e => { e.preventDefault(); bedSheet(a.dataset.bed, shell); }));
-  bindBeli(document.getElementById('main'), () => renderNursery(shell)); bindOpnameCard(); bindPaksa(() => renderNursery(shell));
+  bindBeli(document.getElementById('main'), () => renderNursery(shell)); bindOpnameCard(); bindPaksa(() => renderNursery(shell)); bindAjuan(() => renderNursery(shell));
 }
 function bedSheet(kode, shell) {
   const b = L.bed(kode); const ls = L.lotsIn(kode); const f = L.fill(kode), cap = b.kapasitas || 1300;
   const can = isRole('admin', 'nursery', 'crew'), gl = isRole('admin', 'nursery'); const pj = L.pinjamOf(kode);
   const hist = (S.bedengan_pinjam || []).filter(x => x.bedengan === kode).sort((a, c) => String(c.at).localeCompare(String(a.at)));
   const realRoom = jk => L.realBST(S.jenisMap[jk]?.tipe === 'pionir' ? 'BF' : 'BL').reduce((a, x) => a + Math.max(0, (x.kapasitas || 1300) - L.fill(x.kode)), 0);
+  const ajB = ajuanBed(kode), pjAju = ajB.some(a => (a.jenis || []).includes('pinjam'));
   sheet(`<div class="stack"><div class="row between"><h2>${esc(kode)}</h2><span class="pill ${pj ? 's-warn' : 's-idle'}">${pj ? `Pinjam ${esc(pj.tahap)}` : esc(b.tahap) + (b.cluster === 'BF' ? ' Fastgrow' : b.cluster === 'BL' ? ' Lokal' : '')}</span></div>
-    ${pj ? `<div class="alert warn">Bedengan ${esc(b.tahap)} ini <b>dipinjam sebagai ${esc(pj.tahap)}</b> sejak ${tgl(pj.mulai)} (${esc(pj.alasan || '-')}, oleh ${esc(nm(pj.oleh))}). Bibit di sini dihitung sebagai tahap ${esc(pj.tahap)}.${gl ? '' : ''}</div>${gl ? `<button class="btn ghost block" id="pjEnd">Kembalikan jadi ${esc(b.tahap)}</button>` : ''}` : gl ? '<button class="btn ghost block" id="pjNew">Pinjam bedengan untuk tahap lain</button>' : ''}
+    ${pj ? `<div class="alert warn">Bedengan ${esc(b.tahap)} ini <b>dipinjam sebagai ${esc(pj.tahap)}</b> sejak ${tgl(pj.mulai)} (${esc(pj.alasan || '-')}, oleh ${esc(nm(pj.oleh))}). Bibit di sini dihitung sebagai tahap ${esc(pj.tahap)}.${gl ? '' : ''}</div>${gl ? `<button class="btn ghost block" id="pjEnd">Kembalikan jadi ${esc(b.tahap)}</button>` : ''}` : pjAju ? '' : gl ? '<button class="btn ghost block" id="pjNew">Pinjam bedengan untuk tahap lain</button>' : ''}
+    ${ajB.length ? `<div class="alert warn"><b>Menunggu persetujuan SPV / Suptend</b><br>${ajB.map(a => esc(a.judul)).join('<br>')}</div>` : ''}
     <div><div class="row between small"><span>Terisi</span><span class="mono">${fmt(f)} / ${fmt(cap)}${isRole('admin', 'nursery') ? ' <a href="#" id="capEd" class="small">Ubah kapasitas</a>' : ''}</span></div><div class="bar"><span style="width:${Math.min(100, f / cap * 100)}%"></span></div></div>
-    ${ls.map(l => { const st = L.stage(l); return `<div class="sec"><div class="row between"><b>${esc(jn(l.jenis))}${l.sumber === 'beli' ? ' <span class="pill s-pend">Beli</span>' : ''}</b>${st.aklim ? `<span class="pill s-warn">Aklimatisasi${st.left > 0 ? ' · ' + st.left + ' hari' : ' · hitung'}</span>` : st.ready ? '<span class="pill s-ok">Siap kirim</span>' : st.due ? '<span class="pill s-warn">Waktunya pindah</span>' : `<span class="pill s-idle">${st.left} hari lagi</span>`}</div><dl class="kv"><dt>Jumlah</dt><dd>${fmt(l.jumlah)}</dd>${l.sumber === 'beli' ? `<dt>Asal</dt><dd>Beli · ${esc(S.beli?.find(x => x.id === l.beli_id)?.pemasok || '')}</dd><dt>Datang</dt><dd>${tgl(l.tgl_sapih)}</dd>` : `<dt>Sapih</dt><dd>${tgl(l.tgl_sapih)}</dd>`}<dt>Masuk bedengan</dt><dd>${tgl(l.tgl_masuk)}</dd>${l.sumber === 'beli' ? '' : `<dt>Umur</dt><dd>${fmt(G.diffDays(G.today(), l.tgl_sapih) / 7, 1)} minggu</dd>`}</dl>${can && !st.aklim ? `<div class="grid2"><button class="btn ghost sm" data-afk="${l.id}">Catat mati/afkir</button>${st.due ? `<button class="btn sm" data-move="${l.id}">Pindahkan</button>` : st.next && l.sumber !== 'beli' ? `<button class="btn ghost sm" data-mvpaksa="${l.id}" style="border-color:var(--warn);color:var(--warn)">Pindah paksa ke ${st.next === 'Pembesaran' ? 'Pembesaran' : 'BST'}</button>` : pj && pj.tahap === 'BST' && realRoom(l.jenis) > 0 ? `<button class="btn sm" data-mvreal="${l.id}">Pindah ke BST asli</button>` : '<span></span>'}</div>` : ''}</div>`; }).join('') || '<p class="muted small" style="margin:0">Bedengan kosong.</p>'}
+    ${ls.map(l => { const st = L.stage(l); return `<div class="sec"><div class="row between"><b>${esc(jn(l.jenis))}${l.sumber === 'beli' ? ' <span class="pill s-pend">Beli</span>' : ''}</b>${st.aklim ? `<span class="pill s-warn">Aklimatisasi${st.left > 0 ? ' · ' + st.left + ' hari' : ' · hitung'}</span>` : st.ready ? '<span class="pill s-ok">Siap kirim</span>' : st.due ? '<span class="pill s-warn">Waktunya pindah</span>' : `<span class="pill s-idle">${st.left} hari lagi</span>`}</div><dl class="kv"><dt>Jumlah</dt><dd>${fmt(l.jumlah)}</dd>${l.sumber === 'beli' ? `<dt>Asal</dt><dd>Beli · ${esc(S.beli?.find(x => x.id === l.beli_id)?.pemasok || '')}</dd><dt>Datang</dt><dd>${tgl(l.tgl_sapih)}</dd>` : `<dt>Sapih</dt><dd>${tgl(l.tgl_sapih)}</dd>`}<dt>Masuk bedengan</dt><dd>${tgl(l.tgl_masuk)}</dd>${l.sumber === 'beli' ? '' : `<dt>Umur</dt><dd>${fmt(G.diffDays(G.today(), l.tgl_sapih) / 7, 1)} minggu</dd>`}</dl>${ajuanLot(l.id) ? '<p class="small" style="margin:0;color:var(--warn)"><b>Menunggu persetujuan.</b> Lot ini dikunci sampai pengajuan diputus.</p>' : can && !st.aklim ? `<div class="grid2"><button class="btn ghost sm" data-afk="${l.id}">Catat mati/afkir</button>${st.due ? `<button class="btn sm" data-move="${l.id}">Pindahkan</button>` : st.next && l.sumber !== 'beli' ? `<button class="btn ghost sm" data-mvpaksa="${l.id}" style="border-color:var(--warn);color:var(--warn)">Pindah paksa ke ${st.next === 'Pembesaran' ? 'Pembesaran' : 'BST'}</button>` : pj && pj.tahap === 'BST' && realRoom(l.jenis) > 0 ? `<button class="btn sm" data-mvreal="${l.id}">Pindah ke BST asli</button>` : '<span></span>'}</div>` : ''}</div>`; }).join('') || '<p class="muted small" style="margin:0">Bedengan kosong.</p>'}
     ${can && ['Pembesaran', 'BST'].includes(L.tahapOf(kode)) ? `<button class="btn block" id="fillBed">Isi bedengan ini</button>` : ''}
-    ${can && ls.some(l => l.jumlah > 0 && !L.stage(l).aklim) ? `<button class="btn ghost block" id="rapiBed">Pindah ke bedengan lain (se-cluster)</button>` : ''}
+    ${can && ls.some(l => l.jumlah > 0 && !L.stage(l).aklim && !ajuanLot(l.id)) ? `<button class="btn ghost block" id="rapiBed">Pindah ke bedengan lain (se-cluster)</button>` : ''}
     ${can && L.tahapOf(kode) === 'Penyapihan' ? `<form class="sec" id="nl"><h3>Lot baru (sapih ke polybag)</h3><div class="grid2"><label class="f" for="nlJ">Jenis<select id="nlJ">${S.jenisAktif.filter(j => j.tersedia !== false).map(j => `<option value="${j.kode}">${esc(j.nama)}</option>`).join('')}</select></label><label class="f" for="nlN">Jumlah bibit<input id="nlN" type="number" min="1" inputmode="numeric" value="${Math.max(0, Math.min(1200, cap - f))}"></label></div>${crewName()}<p class="note">Polybag kecil berkurang otomatis sesuai jumlah bibit.</p><p class="err" id="nlErr" hidden></p><button class="btn" type="submit">Tambah lot</button></form>` : ''}
     ${hist.length ? `<details class="sec"><summary class="small"><b>Riwayat pinjam bedengan (${hist.length})</b></summary><ul class="small" style="margin:6px 0 0;padding-left:18px">${hist.map(h => `<li>${tgl(h.mulai)} → ${h.selesai_at ? tgl(h.selesai_at) : 'sekarang'} · dipakai ${esc(h.tahap)} · ${esc(h.alasan || '-')} · ${esc(nm(h.oleh))}${h.selesai_at ? ` · dikembalikan ${esc(h.selesai_alasan || '')}${h.selesai_oleh ? ' oleh ' + esc(nm(h.selesai_oleh)) : ''}` : ''}</li>`).join('')}</ul></details>` : ''}
     <button class="btn ghost block" data-close>Tutup</button></div>`, (box, close) => {
@@ -132,7 +135,7 @@ function bedSheet(kode, shell) {
 function rapiSheet(kode, shell) {
   if (activeOpname()) return toast('Stock opname sedang berjalan. Pemindahan bibit dikunci sampai opname selesai.', 4000);
   const b = L.bed(kode), T = L.tahapOf(kode), pj = L.pinjamOf(kode);
-  const ls = L.lotsIn(kode).filter(l => l.jumlah > 0 && !L.stage(l).aklim).sort((a, c) => a.tgl_masuk.localeCompare(c.tgl_masuk));
+  const ls = L.lotsIn(kode).filter(l => l.jumlah > 0 && !L.stage(l).aklim && !ajuanLot(l.id)).sort((a, c) => a.tgl_masuk.localeCompare(c.tgl_masuk));
   // tujuan: tahap sama; BST asli harus cluster sama (Fastgrow/Lokal), bedengan pinjaman boleh menerima
   const tuj = S.bedengan.filter(x => x.kode !== kode && x.status === 'aktif' && L.tahapOf(x.kode) === T && (T !== 'BST' || L.pinjamOf(x.kode) || pj || x.cluster === b.cluster))
     .map(x => ({ k: x.kode, room: (x.kapasitas || 1300) - L.fill(x.kode), isi: L.fill(x.kode) })).filter(x => x.room > 0)
@@ -147,7 +150,7 @@ function rapiSheet(kode, shell) {
       <label style="display:flex;gap:10px;align-items:center;font-weight:600" data-rkw="${i}" hidden><input type="checkbox" data-rk="${i}" style="width:22px;height:22px;min-height:0;flex:none;margin:0"> <span data-rkt="${i}"></span></label></div>`).join('')}
     <label class="f" for="rpC" id="rpCW" hidden>Catatan selisih hitung <small>wajib</small><input id="rpC" placeholder="mis. hitungan awal perkiraan polybag lebar × panjang"></label>
     <div class="row between"><button type="button" class="btn ghost sm" id="rpAll">Isi sesuai catatan</button><b id="rpSum"></b></div>
-    ${crewName()}<p class="err" id="rpE" hidden></p><div class="grid2"><button type="button" class="btn ghost" data-close>Batal</button><button class="btn" type="submit">Pindahkan</button></div></form>`, (box, close) => {
+    <p class="note" style="margin:0">Mati/afkir, selisih hitung, dan pindah paksa <b>diajukan dulu</b> ke SPV atau Suptend; stok baru berubah setelah disetujui.</p>${crewName()}<p class="err" id="rpE" hidden></p><div class="grid2"><button type="button" class="btn ghost" data-close>Batal</button><button class="btn" type="submit">Pindahkan</button></div></form>`, (box, close) => {
     const q = s => box.querySelector(s), inp = [...box.querySelectorAll('[data-ri]')], room = () => tuj.find(x => x.k === q('#rpT').value).room;
     const num = el => Math.max(0, Math.round(Number(el.value)) || 0);
     const rec = i => { const l = ls[i], n = num(inp[i]), m = num(box.querySelector(`[data-rm="${i}"]`)), a = num(box.querySelector(`[data-ra="${i}"]`)), all = n + m + a, d = l.jumlah - all, kos = d > 0 && all > 0 && box.querySelector(`[data-rk="${i}"]`).checked; return { l, n, m, a, all, d, lebih: d < 0, kos }; };
@@ -169,36 +172,40 @@ function rapiSheet(kode, shell) {
       if (!tot() && !R.some(r => r.m || r.a)) return fail('Isi jumlah yang dipindah.'); if (tot() > room()) return fail(`${to} hanya muat ${fmt(room())} lagi.`);
       if (R.some(r => r.lebih || r.kos) && !cat) return fail('Isi catatan selisih hitung.');
       const bt = q('button[type=submit]'); bt.disabled = true;
+      const aju = R.some(r => r.m || r.a || r.lebih || r.kos), W = aju ? perekam() : langsung;
       try {
         for (const r of R) {
           const { l, n, m, a, all, lebih, kos } = r; if (!all) continue;
-          if (m) await ins('lot_log', { lot_id: l.id, tipe: 'mati', n: m, ket: 'saat pindah ke ' + to, oleh: S.me.id, nama_pencatat: who });
-          if (a) await ins('lot_log', { lot_id: l.id, tipe: 'afkir', n: a, ket: 'saat pindah ke ' + to, oleh: S.me.id, nama_pencatat: who });
-          if (lebih) await ins('lot_log', { lot_id: l.id, tipe: 'opname', n: all - l.jumlah, ket: 'selisih hitung saat pindah (lebih): ' + cat, oleh: S.me.id, nama_pencatat: who });
-          if (kos) await ins('lot_log', { lot_id: l.id, tipe: 'opname', n: -(l.jumlah - all), ket: 'selisih hitung saat pindah (kurang): ' + cat, oleh: S.me.id, nama_pencatat: who });
-          if (!n) { await upd('lot', { id: l.id }, { jumlah: lebih || kos ? 0 : l.jumlah - all }); continue; }
+          if (m) await W.ins('lot_log', { lot_id: l.id, tipe: 'mati', n: m, ket: 'saat pindah ke ' + to, oleh: S.me.id, nama_pencatat: who });
+          if (a) await W.ins('lot_log', { lot_id: l.id, tipe: 'afkir', n: a, ket: 'saat pindah ke ' + to, oleh: S.me.id, nama_pencatat: who });
+          if (lebih) await W.ins('lot_log', { lot_id: l.id, tipe: 'opname', n: all - l.jumlah, ket: 'selisih hitung saat pindah (lebih): ' + cat, oleh: S.me.id, nama_pencatat: who });
+          if (kos) await W.ins('lot_log', { lot_id: l.id, tipe: 'opname', n: -(l.jumlah - all), ket: 'selisih hitung saat pindah (kurang): ' + cat, oleh: S.me.id, nama_pencatat: who });
+          if (!n) { await W.upd('lot', { id: l.id }, { jumlah: lebih || kos ? 0 : l.jumlah - all }); continue; }
           // gabung ke lot di tujuan bila jenis, tanggal masuk, tanggal sapih, dan sumbernya sama
           const same = S.lot.find(y => y.bedengan === to && y.jumlah > 0 && y.jenis === l.jenis && y.tgl_masuk === l.tgl_masuk && y.tgl_sapih === l.tgl_sapih && (y.sumber || 'mandiri') === (l.sumber || 'mandiri'));
           let tid;
-          if (same) { tid = same.id; await upd('lot', { id: same.id }, { jumlah: same.jumlah + n }); }
-          else { tid = uid(); await ins('lot', { id: tid, bedengan: to, jenis: l.jenis, jumlah: n, tgl_sapih: l.tgl_sapih, tgl_masuk: l.tgl_masuk, sumber: l.sumber || 'mandiri', beli_id: l.beli_id || null, created_by: S.me.id }); }
-          await ins('lot_log', { lot_id: tid, tipe: 'pindah_masuk', n, ket: 'rapikan stok, dari ' + kode, oleh: S.me.id, nama_pencatat: who });
-          await upd('lot', { id: l.id }, { jumlah: lebih || kos ? 0 : l.jumlah - all });
-          await ins('lot_log', { lot_id: l.id, tipe: 'pindah_keluar', n, ket: 'rapikan stok, ke ' + to, oleh: S.me.id, nama_pencatat: who });
+          if (same) { tid = same.id; await W.upd('lot', { id: same.id }, { jumlah: same.jumlah + n }); }
+          else { tid = uid(); await W.ins('lot', { id: tid, bedengan: to, jenis: l.jenis, jumlah: n, tgl_sapih: l.tgl_sapih, tgl_masuk: l.tgl_masuk, sumber: l.sumber || 'mandiri', beli_id: l.beli_id || null, created_by: S.me.id }); }
+          await W.ins('lot_log', { lot_id: tid, tipe: 'pindah_masuk', n, ket: 'rapikan stok, dari ' + kode, oleh: S.me.id, nama_pencatat: who });
+          await W.upd('lot', { id: l.id }, { jumlah: lebih || kos ? 0 : l.jumlah - all });
+          await W.ins('lot_log', { lot_id: l.id, tipe: 'pindah_keluar', n, ket: 'rapikan stok, ke ' + to, oleh: S.me.id, nama_pencatat: who });
         }
+        if (aju) { const md0 = R.reduce((s, r) => s + r.m + r.a, 0); await ajukan({ jenis: [...(md0 ? ['mati'] : []), ...(R.some(r => r.lebih || r.kos) ? ['selisih'] : [])], judul: `${kode} → ${to}: pindah ${fmt(tot())} bibit${md0 ? `, mati/afkir ${fmt(md0)}` : ''}${R.some(r => r.lebih || r.kos) ? ', selisih hitung' : ''}`, alasan: cat || null, who, bedengan: kode, rec: W }); close(); toastAju(); renderNursery(shell); return; }
         const md = R.reduce((s, r) => s + r.m + r.a, 0); close(); toast(`${fmt(tot())} bibit dipindah ${kode} → ${to}.${md ? ` Mati/afkir ${fmt(md)} tercatat.` : ''}`, 3500); renderNursery(shell);
       } catch (x) { bt.disabled = false; fail(x.message); }
     });
   });
 }
 function afkirSheet(l, shell) {
-  sheet(`<form class="stack" id="af"><h2>Mati / afkir · ${esc(l.bedengan)}</h2><p class="small" style="margin:0">${esc(jn(l.jenis))}, ${fmt(l.jumlah)} bibit</p><div class="grid2"><label class="f" for="afN">Jumlah<input id="afN" type="number" min="1" max="${l.jumlah}" inputmode="numeric"></label><label class="f" for="afT">Alasan<select id="afT"><option value="mati">Mati</option><option value="afkir">Afkir</option></select></label></div>${crewName()}<p class="err" id="afE" hidden></p><div class="grid2"><button type="button" class="btn ghost" data-close>Batal</button><button class="btn" type="submit">Simpan</button></div></form>`, (box, close) => {
+  if (ajuanLot(l.id)) return toast('Lot ini sedang menunggu persetujuan SPV / Suptend.', 3500);
+  sheet(`<form class="stack" id="af"><h2>Mati / afkir · ${esc(l.bedengan)}</h2><p class="small" style="margin:0">${esc(jn(l.jenis))}, ${fmt(l.jumlah)} bibit</p><div class="grid2"><label class="f" for="afN">Jumlah<input id="afN" type="number" min="1" max="${l.jumlah}" inputmode="numeric"></label><label class="f" for="afT">Alasan<select id="afT"><option value="mati">Mati</option><option value="afkir">Afkir</option></select></label></div><label class="f" for="afK">Keterangan<input id="afK" placeholder="mis. busuk akar, patah, kerdil"></label><p class="note" style="margin:0">Diajukan dulu ke SPV atau Suptend; stok baru berkurang setelah disetujui.</p>${crewName()}<p class="err" id="afE" hidden></p><div class="grid2"><button type="button" class="btn ghost" data-close>Batal</button><button class="btn" type="submit">Ajukan</button></div></form>`, (box, close) => {
     box.querySelector('#af').addEventListener('submit', async e => {
       e.preventDefault(); const n = Number(box.querySelector('#afN').value), t = box.querySelector('#afT').value, who = getCrew(box), er = box.querySelector('#afE');
       if (!who) { er.textContent = 'Isi nama pencatat.'; er.hidden = false; return; }
       if (!(n > 0) || n > l.jumlah) { er.textContent = `Isi jumlah 1–${fmt(l.jumlah)}.`; er.hidden = false; return; }
-      await upd('lot', { id: l.id }, { jumlah: l.jumlah - n }); await ins('lot_log', { lot_id: l.id, tipe: t, n, oleh: S.me.id, nama_pencatat: who });
-      close(); toast(`${t === 'mati' ? 'Mati' : 'Afkir'} ${n} bibit tercatat.`); renderNursery(shell);
+      const ket = box.querySelector('#afK').value.trim(), W = perekam(); await W.upd('lot', { id: l.id }, { jumlah: l.jumlah - n }); await W.ins('lot_log', { lot_id: l.id, tipe: t, n, ket: ket || null, oleh: S.me.id, nama_pencatat: who });
+      await ajukan({ jenis: ['mati'], judul: `${l.bedengan}: ${t === 'mati' ? 'mati' : 'afkir'} ${fmt(n)} ${jn(l.jenis)}`, alasan: ket || null, who, bedengan: l.bedengan, rec: W });
+      close(); toastAju(); renderNursery(shell);
     });
   });
 }
@@ -225,7 +232,7 @@ function fillSheet(kode, shell) {
   const cap = b.kapasitas || 1300, room = cap - L.fill(kode);
   // BST asli: Fastgrow hanya pionir, Lokal hanya lokal/MPTS; bedengan pinjaman menerima keduanya
   const tipeOk = l => T !== 'BST' || pj || (b.cluster === 'BF') === (S.jenisMap[l.jenis]?.tipe === 'pionir');
-  const src = l => l.jumlah > 0 && l.bedengan !== kode && !L.stage(l).aklim && tipeOk(l);
+  const src = l => l.jumlah > 0 && l.bedengan !== kode && !L.stage(l).aklim && tipeOk(l) && !ajuanLot(l.id);
   const dariPrev = S.lot.filter(l => src(l) && L.tahapOf(l.bedengan) === prev).sort((a, c) => (L.stage(c).due - L.stage(a).due) || a.bedengan.localeCompare(c.bedengan));
   const dariSama = S.lot.filter(l => src(l) && L.tahapOf(l.bedengan) === T).sort((a, c) => a.bedengan.localeCompare(c.bedengan));
   const row = (l, k) => { const st = L.stage(l); return `<option value="${l.id}" data-k="${k}">${esc(l.bedengan)} · ${esc(jn(l.jenis))} · ${fmt(l.jumlah)}${k === 'prev' ? (st.due ? ' · sudah waktunya' : ` · belum waktunya (${st.left} hari lagi)`) : ` · masuk ${tgl(l.tgl_masuk)}`}</option>`; };
@@ -236,10 +243,10 @@ function fillSheet(kode, shell) {
     <div id="fsBody"><label class="f" for="fsL">Lot asal<select id="fsL">${opts()}</select></label><p class="note" id="fsNone" hidden></p>
       <label class="f" for="fsN">Jumlah dipindah <small>hasil hitung fisik, boleh lebih dari catatan</small><input id="fsN" type="number" min="1" inputmode="numeric"></label>
       <div class="grid2"><label class="f" for="fsMt">Mati saat pindah<input id="fsMt" type="number" min="0" inputmode="numeric" placeholder="0"></label><label class="f" for="fsAf">Afkir saat pindah<input id="fsAf" type="number" min="0" inputmode="numeric" placeholder="0"></label></div>
-      <label class="f" for="fsA" id="fsAW" hidden>Alasan pindah lebih awal <small>${T === 'BST' ? 'wajib · perlu persetujuan SPV atau Suptend' : 'wajib'}</small><input id="fsA" placeholder="mis. bibit sudah cukup tinggi, pembesaran penuh"></label>
+      <label class="f" for="fsA" id="fsAW" hidden>Alasan pindah lebih awal <small>wajib · perlu persetujuan SPV atau Suptend</small><input id="fsA" placeholder="mis. bibit sudah cukup tinggi, pembesaran penuh"></label>
       <div id="fsSel" class="sec" hidden><label style="display:flex;gap:10px;align-items:center;font-weight:600" id="fsSisaW"><input type="checkbox" id="fsSisa" style="width:22px;height:22px;min-height:0;flex:none;margin:0"> <span id="fsSisaT"></span></label>
         <label class="f" for="fsC">Catatan selisih <small>wajib</small><input id="fsC" placeholder="mis. toleransi hitungan"></label></div>
-      ${crewName()}<p class="note" id="fsInfo" style="margin:0"></p></div>
+      <p class="note" style="margin:0">Mati/afkir, selisih hitung, dan pindah paksa <b>diajukan dulu</b> ke SPV atau Suptend; stok baru berubah setelah disetujui.</p>${crewName()}<p class="note" id="fsInfo" style="margin:0"></p></div>
     <div id="fsBeli" hidden><p class="small" style="margin:0">Bibit beli masuk lewat kartu <b>Bibit beli</b> di halaman Nursery: terima kiriman pemasok (foto bukti), aklimatisasi 7 hari, lalu hitung. Bedengan BST tujuan dipilih di sana.</p></div>
     <p class="err" id="fsE" hidden></p><div class="grid2"><button type="button" class="btn ghost" data-close>Batal</button><button class="btn" type="submit" id="fsOk">Pindahkan</button></div></form>`, (box, close) => {
     const q = s => box.querySelector(s);
@@ -247,7 +254,7 @@ function fillSheet(kode, shell) {
       const beli = mode === 'beli'; q('#fsBody').hidden = beli; q('#fsBeli').hidden = !beli; q('#fsOk').hidden = beli;
       if (beli) return; const list = mode === 'prev' ? dariPrev : dariSama; q('#fsNone').hidden = !!list.length; q('#fsNone').textContent = `Tidak ada lot ${mode === 'prev' ? prev.toLowerCase() : 'di bedengan ' + T + ' lain'} yang cocok untuk bedengan ini.`; q('#fsOk').disabled = !list.length;
       const l = S.lot.find(x => x.id === q('#fsL').value); if (!l) { q('#fsAW').hidden = true; q('#fsInfo').textContent = ''; return; }
-      const early = mode === 'prev' && !L.stage(l).due; q('#fsAW').hidden = !early; q('#fsOk').textContent = early && T === 'BST' ? 'Ajukan izin' : 'Pindahkan';
+      const early = mode === 'prev' && !L.stage(l).due; q('#fsAW').hidden = !early; q('#fsOk').textContent = early ? 'Ajukan izin' : 'Pindahkan';
       if (!q('#fsN').value) q('#fsN').value = Math.max(0, Math.min(l.jumlah, room));
       const n = Math.round(Number(q('#fsN').value) || 0), d = l.jumlah - n - (Math.max(0, Math.round(Number(q('#fsMt').value)) || 0)) - (Math.max(0, Math.round(Number(q('#fsAf').value)) || 0)); q('#fsSel').hidden = !(n > 0 && d !== 0); q('#fsSisaW').hidden = d <= 0;
       q('#fsSisaT').textContent = d > 0 ? `Sisa ${fmt(d)} di ${l.bedengan} tidak ada fisiknya (selisih hitung, lot asal jadi 0)` : ''; if (d < 0) q('#fsSel').querySelector('small').textContent = `wajib · fisik lebih ${fmt(-d)} dari catatan`;
@@ -268,38 +275,39 @@ function fillSheet(kode, shell) {
       const ls = L.lotsIn(kode); if (ls.length && !ls.some(x => x.jenis === l.jenis)) { const empty = (T === 'BST' ? L.realBST(b.cluster) : S.bedengan.filter(x => L.tahapOf(x.kode) === T)).some(x => x.status === 'aktif' && x.kode !== kode && L.fill(x.kode) === 0); if (empty || L.fill(kode) > cap / 2 || new Set(ls.map(x => x.jenis)).size >= 2) return fail(`${jn(l.jenis)} belum ada di bedengan ini. Jenis baru hanya boleh dicampur bila tidak ada bedengan kosong dan bedengan ini terisi ≤ ½.`); }
       q('#fsOk').disabled = true;
       // pembesaran → BST sebelum waktunya: perlu izin SPV atau Suptend
-      if (early && T === 'BST') { try { if (mt || af) throw new Error('Pengajuan izin belum mencatat mati/afkir. Catat mati/afkir dari kartu bedengan, atau pakai tombol "Pindah paksa".'); if (n > l.jumlah) throw new Error(`${l.bedengan} hanya ${fmt(l.jumlah)} bibit.`); await ajukanPindah(l, kode, n, alasan, who); close(); toast('Izin pindah lebih awal diajukan. Menunggu persetujuan SPV atau Suptend.', 3500); renderNursery(shell); } catch (x) { q('#fsOk').disabled = false; fail(x.net ? 'Pengajuan izin butuh sinyal.' : x.message); } return; }
+      // pindah sebelum waktunya, mati/afkir, atau selisih hitung: diajukan dulu ke SPV atau Suptend
+      const aju = early || mt || af || lebih || buang, W = aju ? perekam() : langsung;
       try {
         const id = uid(); const ket = 'dari ' + l.bedengan + (early ? ` (lebih awal ${L.stage(l).left} hari: ${alasan})` : '');
-        await ins('lot', { id, bedengan: kode, jenis: l.jenis, jumlah: n, tgl_sapih: l.tgl_sapih, tgl_masuk: mode === 'prev' ? G.today() : l.tgl_masuk, sumber: l.sumber || 'mandiri', beli_id: l.beli_id || null, created_by: S.me.id });
-        await ins('lot_log', { lot_id: id, tipe: 'pindah_masuk', n, ket, oleh: S.me.id, nama_pencatat: who });
-        if (mt) await ins('lot_log', { lot_id: l.id, tipe: 'mati', n: mt, ket: 'saat pindah ke ' + kode, oleh: S.me.id, nama_pencatat: who });
-        if (af) await ins('lot_log', { lot_id: l.id, tipe: 'afkir', n: af, ket: 'saat pindah ke ' + kode, oleh: S.me.id, nama_pencatat: who });
-        if (lebih) await ins('lot_log', { lot_id: l.id, tipe: 'opname', n: all - l.jumlah, ket: 'selisih hitung saat pindah (lebih): ' + cat, oleh: S.me.id, nama_pencatat: who });
-        if (buang) await ins('lot_log', { lot_id: l.id, tipe: 'opname', n: -(l.jumlah - all), ket: 'selisih hitung saat pindah (kurang): ' + cat, oleh: S.me.id, nama_pencatat: who });
-        await upd('lot', { id: l.id }, { jumlah: lebih || buang ? 0 : l.jumlah - all });
-        await ins('lot_log', { lot_id: l.id, tipe: 'pindah_keluar', n, ket: 'ke ' + kode + (early ? ` (lebih awal: ${alasan})` : '') + ((lebih || buang) && cat ? ' · ' + cat : ''), oleh: S.me.id, nama_pencatat: who });
+        await W.ins('lot', { id, bedengan: kode, jenis: l.jenis, jumlah: n, tgl_sapih: l.tgl_sapih, tgl_masuk: mode === 'prev' ? G.today() : l.tgl_masuk, sumber: l.sumber || 'mandiri', beli_id: l.beli_id || null, created_by: S.me.id });
+        await W.ins('lot_log', { lot_id: id, tipe: 'pindah_masuk', n, ket, oleh: S.me.id, nama_pencatat: who });
+        if (mt) await W.ins('lot_log', { lot_id: l.id, tipe: 'mati', n: mt, ket: 'saat pindah ke ' + kode, oleh: S.me.id, nama_pencatat: who });
+        if (af) await W.ins('lot_log', { lot_id: l.id, tipe: 'afkir', n: af, ket: 'saat pindah ke ' + kode, oleh: S.me.id, nama_pencatat: who });
+        if (lebih) await W.ins('lot_log', { lot_id: l.id, tipe: 'opname', n: all - l.jumlah, ket: 'selisih hitung saat pindah (lebih): ' + cat, oleh: S.me.id, nama_pencatat: who });
+        if (buang) await W.ins('lot_log', { lot_id: l.id, tipe: 'opname', n: -(l.jumlah - all), ket: 'selisih hitung saat pindah (kurang): ' + cat, oleh: S.me.id, nama_pencatat: who });
+        await W.upd('lot', { id: l.id }, { jumlah: lebih || buang ? 0 : l.jumlah - all });
+        await W.ins('lot_log', { lot_id: l.id, tipe: 'pindah_keluar', n, ket: 'ke ' + kode + (early ? ` (lebih awal: ${alasan})` : '') + ((lebih || buang) && cat ? ' · ' + cat : ''), oleh: S.me.id, nama_pencatat: who });
+        if (aju) { await ajukan({ jenis: [...(early ? ['paksa'] : []), ...(mt || af ? ['mati'] : []), ...(lebih || buang ? ['selisih'] : [])], judul: `${l.bedengan} → ${kode}: ${fmt(n)} ${jn(l.jenis)}${early ? ` (${L.stage(l).left} hari lebih awal)` : ''}${mt || af ? `, mati ${fmt(mt)} afkir ${fmt(af)}` : ''}${lebih ? `, lebih ${fmt(all - l.jumlah)}` : buang ? `, kurang ${fmt(l.jumlah - all)}` : ''}`, alasan: [alasan, cat].filter(Boolean).join(' · ') || null, who, bedengan: kode, rec: W }); close(); toastAju(); renderNursery(shell); return; }
         close(); toast(`${fmt(n)} ${jn(l.jenis)} dipindah dari ${l.bedengan} ke ${kode}.`); renderNursery(shell);
       } catch (x) { q('#fsOk').disabled = false; fail(x.message); }
     });
   });
 }
-// GL Nursery: pinjam bedengan untuk tahap lain (tanpa persetujuan, riwayat tercatat)
+// GL Nursery: pinjam bedengan untuk tahap lain (diajukan ke SPV / Suptend)
 function pinjamSheet(b, shell) {
   const opts = ['Penyapihan', 'Pembesaran', 'BST'].filter(t => t !== b.tahap);
-  sheet(`<form class="stack" id="pjf"><h2>Pinjam ${esc(b.kode)}</h2><p class="small" style="margin:0">Bedengan ${esc(b.tahap)} ini dipakai sementara untuk tahap lain. Riwayatnya tercatat dan terlihat SPV serta Suptend.</p>
+  sheet(`<form class="stack" id="pjf"><h2>Pinjam ${esc(b.kode)}</h2><p class="small" style="margin:0">Bedengan ${esc(b.tahap)} ini dipakai sementara untuk tahap lain. Diajukan dulu ke SPV atau Suptend; bedengan baru dihitung sebagai tahap pinjaman setelah disetujui.</p>
     <label class="f" for="pjT">Dipakai sebagai<select id="pjT">${opts.map(t => `<option ${t === 'BST' ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
     <div class="grid2"><label class="f" for="pjM">Mulai<input id="pjM" type="date" value="${G.today()}" max="${G.today()}" required></label><label class="f" for="pjA">Alasan<input id="pjA" value="BST penuh"></label></div>
     <p class="note" style="margin:0">Bibit di bedengan ini langsung dihitung sesuai tahap pinjaman (BST: siap kirim 1 minggu setelah tanggal masuk). Saat kirim bibit, bedengan pinjaman diambil lebih dulu. Bila bedengan kosong, pinjaman berakhir otomatis.</p>
-    <p class="err" id="pjE" hidden></p><div class="grid2"><button type="button" class="btn ghost" data-close>Batal</button><button class="btn" type="submit">Simpan</button></div></form>`, (box, close) => {
+    <p class="err" id="pjE" hidden></p><div class="grid2"><button type="button" class="btn ghost" data-close>Batal</button><button class="btn" type="submit">Ajukan</button></div></form>`, (box, close) => {
     box.querySelector('#pjf').addEventListener('submit', async e => {
       e.preventDefault(); const er = box.querySelector('#pjE'), bt = box.querySelector('button[type=submit]'); bt.disabled = true;
       const tahap = box.querySelector('#pjT').value, mulai = box.querySelector('#pjM').value || G.today(), alasan = box.querySelector('#pjA').value.trim() || null;
       try {
-        await ins('bedengan_pinjam', { id: uid(), bedengan: b.kode, tahap, mulai, alasan, oleh: S.me.id }, { offline: false });
-        const ids = S.profiles.filter(p => p.aktif !== false && ['spv', 'suptend'].includes(p.role)).map(p => p.id);
-        const { notify } = await import('./core.js'); await notify(ids, `Bedengan ${b.kode} dipinjam sebagai ${tahap}`, `${S.me.nama}: ${b.kode} (${b.tahap}) dipakai sebagai ${tahap} mulai ${tgl(mulai)}${alasan ? ' · ' + alasan : ''}.`, '#nursery');
-        close(); toast(`${b.kode} sekarang dihitung sebagai ${tahap}.`); renderNursery(shell);
+        const W = perekam(); await W.ins('bedengan_pinjam', { id: uid(), bedengan: b.kode, tahap, mulai, alasan, oleh: S.me.id });
+        await ajukan({ jenis: ['pinjam'], judul: `${b.kode} (${b.tahap}) dipinjam sebagai ${tahap} mulai ${tgl(mulai)}`, alasan, who: S.me.nama, bedengan: b.kode, rec: W });
+        close(); toastAju(); renderNursery(shell);
       } catch (x) { bt.disabled = false; er.textContent = x.net ? 'Butuh sinyal.' : x.message; er.hidden = false; }
     });
   });
@@ -326,6 +334,7 @@ function capSheet(b, shell) {
   });
 }
 function moveSheet(l, shell, mode) {
+  if (ajuanLot(l.id)) return toast('Lot ini sedang menunggu persetujuan SPV / Suptend.', 3500);
   if (activeOpname()) return toast('Stock opname sedang berjalan. Pindah tahap dikunci sampai opname selesai.', 4000);
   const st = L.stage(l), cl = S.jenisMap[l.jenis]?.tipe === 'pionir' ? 'BF' : 'BL';
   // bedengan tujuan yang sah: tahap berikutnya (BST sesuai golongan jenis + bedengan pinjaman BST)
@@ -339,7 +348,7 @@ function moveSheet(l, shell, mode) {
   const toLbl = mode === 'real' ? 'BST asli' : st.next === 'Pembesaran' ? 'Pembesaran' : 'BST';
   const paksa = mode === 'paksa';
   sheet(`<form class="stack" id="mv"><h2>${paksa ? 'Pindah paksa' : 'Pindah'} ke ${toLbl} · ${esc(l.bedengan)}</h2><p class="small" style="margin:0">${esc(jn(l.jenis))} <b>${fmt(l.jumlah)}</b> bibit${mode === 'real' ? ' · umur BST tetap dari tanggal masuk semula' : ''}</p>
-    ${paksa ? `<div class="alert warn">Belum waktunya pindah: umur ${esc(st.tahap.toLowerCase())} kurang <b>${fmt(st.left)} hari</b>. Pemindahan tetap dicatat dengan catatan Anda dan diberitahukan ke SPV &amp; Suptend. Umur di ${toLbl} mulai dihitung hari ini.</div>` : ''}
+    ${paksa ? `<div class="alert warn">Belum waktunya pindah: umur ${esc(st.tahap.toLowerCase())} kurang <b>${fmt(st.left)} hari</b>. Pemindahan <b>diajukan dulu</b> ke SPV atau Suptend dan baru berlaku setelah disetujui. Umur di ${toLbl} dihitung sejak tanggal pengajuan.</div>` : ''}
     <p class="note" style="margin:0">Pilih sendiri bedengan tujuan dan jumlahnya. Isian awal hanya saran aplikasi${sg.plan.length ? '' : ' (tidak ada saran yang muat)'}. Boleh dibagi ke beberapa bedengan; sisa yang tidak dipindah tetap di ${esc(l.bedengan)}.</p>
     <div id="mvRows">${(sg.plan.length ? sg.plan : [{ bed: '', n: '' }]).map(x => rowH(x.bed, x.n)).join('')}</div>
     <button type="button" class="btn ghost sm" id="mvAdd">+ Bedengan tujuan lain</button>
@@ -347,7 +356,7 @@ function moveSheet(l, shell, mode) {
     ${mode === 'paksa' ? `<label class="f" for="mvP">Catatan pindah paksa <small>wajib</small><input id="mvP" placeholder="mis. kebutuhan bibit mendesak, bedengan asal dibongkar"></label>` : ''}
     <p class="small" id="mvSum" style="margin:0"></p>
     <div id="mvSel" class="sec" hidden><label style="display:flex;gap:10px;align-items:center;font-weight:600" id="mvSisaW"><input type="checkbox" id="mvSisa" style="width:22px;height:22px;min-height:0;flex:none;margin:0"> <span id="mvSisaT"></span></label>
-      <label class="f" for="mvC">Catatan selisih <small id="mvCW">wajib</small><input id="mvC" placeholder="mis. toleransi hitungan, polybag kosong"></label></div>${crewName()}
+      <label class="f" for="mvC">Catatan selisih <small id="mvCW">wajib</small><input id="mvC" placeholder="mis. toleransi hitungan, polybag kosong"></label></div><p class="note" style="margin:0">Mati/afkir, selisih hitung, dan pindah paksa <b>diajukan dulu</b> ke SPV atau Suptend; stok baru berubah setelah disetujui.</p>${crewName()}
     <p class="err" id="mvE" hidden></p><div class="grid2"><button type="button" class="btn ghost" data-close>Batal</button><button class="btn" type="submit" id="mvOk">Pindahkan</button></div></form>`, (box, close) => {
     const q = x => box.querySelector(x), rows = () => [...box.querySelectorAll('.mvrow')].map(r => ({ r, bed: r.querySelector('.mvB').value, n: Math.round(Number(r.querySelector('.mvN').value) || 0) }));
     const ma = () => ({ mati: Math.max(0, Math.round(Number(q('#mvMati').value) || 0)), afk: Math.max(0, Math.round(Number(q('#mvAfk').value) || 0)) });
@@ -373,16 +382,17 @@ function moveSheet(l, shell, mode) {
       }
       q('#mvOk').disabled = true;
       const pk = paksa ? ` (pindah paksa, ${st.left} hari lebih awal: ${alasanP})` : '';
+      const aju = paksa || md || lebih || buang, W = aju ? perekam() : langsung;
       try {
         // mati / afkir saat dipindah dicatat dulu di lot asal
-        if (m.mati) await ins('lot_log', { lot_id: l.id, tipe: 'mati', n: m.mati, ket: 'saat pindah ke ' + toLbl, oleh: S.me.id, nama_pencatat: who });
-        if (m.afk) await ins('lot_log', { lot_id: l.id, tipe: 'afkir', n: m.afk, ket: 'saat pindah ke ' + toLbl, oleh: S.me.id, nama_pencatat: who });
-        for (const [k, n] of Object.entries(per)) { const id = uid(); await ins('lot', { id, bedengan: k, jenis: l.jenis, jumlah: n, tgl_sapih: l.tgl_sapih, tgl_masuk: mode === 'real' ? l.tgl_masuk : G.today(), sumber: l.sumber || 'mandiri', beli_id: l.beli_id || null, created_by: S.me.id }); await ins('lot_log', { lot_id: id, tipe: 'pindah_masuk', n, ket: 'dari ' + l.bedengan + pk, oleh: S.me.id, nama_pencatat: who }); }
+        if (m.mati) await W.ins('lot_log', { lot_id: l.id, tipe: 'mati', n: m.mati, ket: 'saat pindah ke ' + toLbl, oleh: S.me.id, nama_pencatat: who });
+        if (m.afk) await W.ins('lot_log', { lot_id: l.id, tipe: 'afkir', n: m.afk, ket: 'saat pindah ke ' + toLbl, oleh: S.me.id, nama_pencatat: who });
+        for (const [k, n] of Object.entries(per)) { const id = uid(); await W.ins('lot', { id, bedengan: k, jenis: l.jenis, jumlah: n, tgl_sapih: l.tgl_sapih, tgl_masuk: mode === 'real' ? l.tgl_masuk : G.today(), sumber: l.sumber || 'mandiri', beli_id: l.beli_id || null, created_by: S.me.id }); await W.ins('lot_log', { lot_id: id, tipe: 'pindah_masuk', n, ket: 'dari ' + l.bedengan + pk, oleh: S.me.id, nama_pencatat: who }); }
         // selisih hitung dicatat di lot asal sebagai penyesuaian (bukan kesalahan)
-        if (lebih) await ins('lot_log', { lot_id: l.id, tipe: 'opname', n: all - l.jumlah, ket: 'selisih hitung saat pindah (lebih): ' + cat, oleh: S.me.id, nama_pencatat: who });
-        if (buang) await ins('lot_log', { lot_id: l.id, tipe: 'opname', n: -(l.jumlah - all), ket: 'selisih hitung saat pindah (kurang): ' + cat, oleh: S.me.id, nama_pencatat: who });
-        await upd('lot', { id: l.id }, { jumlah: lebih || buang ? 0 : l.jumlah - all }); await ins('lot_log', { lot_id: l.id, tipe: 'pindah_keluar', n: tot, ket: 'ke ' + Object.keys(per).join(', ') + pk + (cat && (lebih || buang) ? ' · ' + cat : ''), oleh: S.me.id, nama_pencatat: who });
-        if (paksa) { const ids = S.profiles.filter(p => p.aktif !== false && ['spv', 'suptend'].includes(p.role)).map(p => p.id); const { notify } = await import('./core.js'); notify(ids, `Pindah paksa ke ${toLbl}`, `${who}: ${fmt(tot)} ${jn(l.jenis)} ${l.bedengan} → ${Object.keys(per).join(', ')}, ${st.left} hari lebih awal. Catatan: ${alasanP}${md ? ` · mati ${fmt(m.mati)}, afkir ${fmt(m.afk)}` : ''}`, '#nursery').catch(() => {}); }
+        if (lebih) await W.ins('lot_log', { lot_id: l.id, tipe: 'opname', n: all - l.jumlah, ket: 'selisih hitung saat pindah (lebih): ' + cat, oleh: S.me.id, nama_pencatat: who });
+        if (buang) await W.ins('lot_log', { lot_id: l.id, tipe: 'opname', n: -(l.jumlah - all), ket: 'selisih hitung saat pindah (kurang): ' + cat, oleh: S.me.id, nama_pencatat: who });
+        await W.upd('lot', { id: l.id }, { jumlah: lebih || buang ? 0 : l.jumlah - all }); await W.ins('lot_log', { lot_id: l.id, tipe: 'pindah_keluar', n: tot, ket: 'ke ' + Object.keys(per).join(', ') + pk + (cat && (lebih || buang) ? ' · ' + cat : ''), oleh: S.me.id, nama_pencatat: who });
+        if (aju) { await ajukan({ jenis: [...(paksa ? ['paksa'] : []), ...(md ? ['mati'] : []), ...(lebih || buang ? ['selisih'] : [])], judul: `${l.bedengan} → ${Object.keys(per).join(', ')}: ${fmt(tot)} ${jn(l.jenis)}${paksa ? ` (pindah paksa ${st.left} hari lebih awal)` : ''}${md ? `, mati ${fmt(m.mati)} afkir ${fmt(m.afk)}` : ''}${lebih ? `, lebih ${fmt(all - l.jumlah)}` : buang ? `, kurang ${fmt(l.jumlah - all)}` : ''}`, alasan: [alasanP, cat].filter(Boolean).join(' · ') || null, who, bedengan: l.bedengan, rec: W }); close(); toastAju(); renderNursery(shell); return; }
         close(); toast(`${fmt(tot)} bibit dipindah ke ${Object.keys(per).join(', ')}.${md ? ` Mati ${fmt(m.mati)}, afkir ${fmt(m.afk)} tercatat.` : ''}${lebih ? ` Lebih ${fmt(all - l.jumlah)} dicatat sebagai selisih.` : buang ? ` Selisih ${fmt(l.jumlah - all)} dicatat.` : ''}`, 3500); renderNursery(shell);
       } catch (x) { q('#mvOk').disabled = false; fail(x.message); }
     });
