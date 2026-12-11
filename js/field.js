@@ -317,8 +317,8 @@ export function renderSesi(id, shell) {
     const realS = L.realisasi(b); const tot = realS.pio + realS.sis;
     const v2 = p.vendor === 'exdas' && (p.tipe === 'cek1' || p.hasil?.v2); // alur ExDAS baru: inspeksi 1 → BA Penilaian Penyelesaian Pekerjaan, inspeksi retensi → BA KPR
     const nDead = v2 && p.tipe === 'retensi' ? new Set([...dead, ...L.openBlok(b.id).map(t => t.id)]).size : dead.size, pct = tot ? (tot - nDead) / tot * 100 : 0;
-    const msgV2 = p.tipe === 'cek1' ? `Tanaman mati ${fmt(nDead)} dari ${fmt(tot)} tertanam (${fmt(100 - pct, 2)}%). BA Penilaian Penyelesaian Pekerjaan langsung diajukan ke Suptend; vendor menyulam semua tanaman mati, lalu inspeksi retensi 2 minggu setelah BA terbit.`
-      : pct >= G.STD.ambang ? `Hidup ${fmt(pct, 2)}% (≥ ${G.STD.ambang}%). BA Penilaian Pekerjaan Retensi langsung diajukan ke Suptend; vendor tetap menyulam tanaman mati.` : `Hidup ${fmt(pct, 2)}% (< ${G.STD.ambang}%). Vendor menyulam semua tanaman mati, lalu inspeksi retensi diulang 2 minggu setelah sulam selesai.`;
+    // alur Des 2026: BA menunggu sulam semua tanaman mati → tim inspeksi OK → SPV → Suptend → BA + termin
+    const msgV2 = `Tanaman mati ${fmt(nDead)} dari ${fmt(tot)} tertanam · hidup ${fmt(pct, 2)}%. Vendor menyulam semua tanaman mati; setelah tim inspeksi menyatakan OK, SPV lalu Suptend menyetujui ${p.tipe === 'cek1' ? 'BA Penilaian Penyelesaian Pekerjaan (termin 1 · 75%)' : 'BA Penilaian Pekerjaan Retensi (termin 2 · 25%)'}.`;
     if (v2) { if (!(await confirmSheet(`Tutup sesi dengan ${fmt(nDead)} tanaman mati? ${msgV2}`, 'Tutup sesi'))) return; }
     else  if (!(await confirmSheet(`Tutup sesi dengan ${dead.size} tanaman mati? Persen hidup ${fmt(pct, 2)}%. ${pct >= G.STD.ambang ? (p.vendor === 'exdas' ? (p.tipe === 'cek1' ? 'Vendor menyulam semua tag GL, lalu GL mengajukan BA Keberhasilan Penilaian.' : 'Vendor menyulam semua tag GL, lalu ExDAS mengajukan BA Keberhasilan Penilaian Retensi.') : 'Vendor wajib menyulam semua tag GL, lalu BA menunggu persetujuan Suptend.') : 'Di bawah 90%: vendor menyulam tag GL, lalu GL verifikasi ulang.'}`, 'Tutup sesi'))) return;
     try {
@@ -328,12 +328,12 @@ export function renderSesi(id, shell) {
       await upd('sesi', { id: s.id }, { pct: sen.pct, hasil: { rows: sen.rows, aktual: sen.aktual } });
       const openGl = L.openGL(p).length;
       const final = sen.pct >= G.STD.ambang, gl = { id: S.me.id, at: new Date().toISOString() };
-      if (v2) { // inspeksi 1 selalu terbit BA (tabel tanaman mati); retensi terbit BA KPR bila ≥ ambang, selain itu vendor sulam lalu inspeksi ulang
-        const ok = p.tipe === 'cek1' || final;
-        await upd('periode', { id: p.id }, { status: ok ? 'menunggu_persetujuan' : 'sulam_gl', pct: sen.pct, hasil: { ...(p.hasil || {}), final: ok, rows: sen.rows, sesi_id: s.id, gl, ...(ok ? { diajukan: gl } : {}) } });
+      if (v2) { // BA (tabel tanaman mati) baru diproses setelah semua tanaman mati disulam dan dicek tim inspeksi
+        const adaMati = nDead > 0;
+        await upd('periode', { id: p.id }, { status: adaMati ? 'sulam_gl' : 'menunggu_spv', pct: sen.pct, hasil: { ...(p.hasil || {}), v3: true, final: true, rows: sen.rows, sesi_id: s.id, gl, ...(adaMati ? {} : { sulam_ok: gl }) } });
         try { localStorage.removeItem(LK); } catch (e) {}
         if (trackUnsub) trackUnsub(); clearInterval(trackTimer);
-        toast(ok ? `Sesi ditutup. ${p.tipe === 'cek1' ? 'BA Penilaian Penyelesaian Pekerjaan' : 'BA Penilaian Pekerjaan Retensi'} diajukan ke Suptend.` : `Sesi ditutup · hidup ${fmt(sen.pct, 2)}%. Vendor menyulam, lalu inspeksi ulang.`, 4000);
+        toast(adaMati ? `Sesi ditutup · ${fmt(nDead)} tanaman mati. Vendor menyulam, lalu tim inspeksi cek hasil sulam.` : 'Sesi ditutup tanpa tanaman mati. Menunggu persetujuan SPV.', 4000);
         location.hash = '#blok/' + encodeURIComponent(b.id); return;
       }
       await upd('periode', { id: p.id }, { status: openGl || !final ? 'sulam_gl' : p.vendor === 'exdas' ? 'ajukan_ba' : 'menunggu_persetujuan', pct: sen.pct, hasil: { final, rows: sen.rows, sesi_id: s.id, gl: { id: S.me.id, at: new Date().toISOString() } } });

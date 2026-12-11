@@ -104,7 +104,7 @@ export async function approvePeriode(p) {
   if (!p.hasil?.final) return toast('Hasil belum ≥ 90%. BA tidak bisa terbit.');
   if (!v2 && L.openGL(p).length) return toast('Masih ada tag GL yang belum disulam vendor.');
   const mati = v2 ? (p.hasil?.rows?.[2]?.m ?? 0) : 0;
-  if (!(await confirmSheet(v2 ? `Setujui ${p.tipe === 'cek1' ? 'BA Penilaian Penyelesaian Pekerjaan' : 'BA Penilaian Pekerjaan Retensi'} ${esc(G.blokName(b))}: ${fmt(mati)} tanaman mati, hidup ${fmt(p.pct, 2)}%? BA terbit dengan tanda tangan elektronik${p.tipe === 'cek1' ? ', lalu termin pembayaran 75% siap ditagih. Vendor menyulam semua tanaman mati; inspeksi retensi 2 minggu lagi.' : '. Vendor tetap menyulam tanaman mati; termin 25% siap ditagih setelah sulam selesai.'}` : `Setujui hasil ${fmt(p.pct, 2)}% di ${esc(G.blokName(b))} dan terbitkan BA dengan tanda tangan elektronik? Foto inspeksi asli diarsipkan ringkas di BA lalu dihapus dari penyimpanan.`, 'Setujui & terbitkan'))) return;
+  if (!(await confirmSheet(v2 ? `Setujui ${p.tipe === 'cek1' ? 'BA Penilaian Penyelesaian Pekerjaan' : 'BA Penilaian Pekerjaan Retensi'} ${esc(G.blokName(b))}: ${fmt(mati)} tanaman mati, hidup ${fmt(p.pct, 2)}%? BA terbit dengan tanda tangan elektronik${p.hasil?.v3 ? (p.tipe === 'cek1' ? ', lalu termin 1 (75%) siap ditagih. Inspeksi retensi (termin 2) 2 minggu lagi.' : ', lalu termin 2 (25%) siap ditagih dan blok diserahkan ke perawatan.') : p.tipe === 'cek1' ? ', lalu termin pembayaran 75% siap ditagih. Vendor menyulam semua tanaman mati; inspeksi retensi 2 minggu lagi.' : '. Vendor tetap menyulam tanaman mati; termin 25% siap ditagih setelah sulam selesai.'}` : `Setujui hasil ${fmt(p.pct, 2)}% di ${esc(G.blokName(b))} dan terbitkan BA dengan tanda tangan elektronik? Foto inspeksi asli diarsipkan ringkas di BA lalu dihapus dari penyimpanan.`, 'Setujui & terbitkan'))) return;
   { const dup = dupSigner(signers(p).ttd); if (dup) return toast(dup, 7000); }
   try {
     toast('Menerbitkan BA…', 8000);
@@ -122,7 +122,7 @@ export async function approvePeriode(p) {
     const sisa = v2 && p.tipe === 'retensi' ? L.openBlok(b.id).length : 0;
     await upd('periode', { id: p.id }, sisa ? { status: 'sulam_gl', hasil: { ...(p.hasil || {}), ba_id: ids[0] } } : { status: 'selesai' }, { offline: false });
     const paths = [...items, ...ppItems].map(x => x.path); if (paths.length) { await SB.remove('foto', paths).catch(() => {}); for (const s of sesiList) await upd('sesi', { id: s.id }, { foto: [] }, { offline: false }).catch(() => {}); }
-    if (p.tipe === 'cek1') await ins('periode', { id: uid(), blok_id: b.id, tipe: 'retensi', nomor: 1, vendor: 'exdas', status: 'pelaksanaan', mulai_at: new Date().toISOString(), ...(v2 ? { hasil: { v2: true } } : {}) });
+    if (p.tipe === 'cek1') await ins('periode', { id: uid(), blok_id: b.id, tipe: 'retensi', nomor: 1, vendor: 'exdas', status: 'pelaksanaan', mulai_at: new Date().toISOString(), ...(v2 ? { hasil: { v2: true, v3: !!p.hasil?.v3 } } : {}) });
     if (p.tipe === 'retensi' && !sisa) await upd('blok', { id: b.id }, { tgl_tanam: G.today(), layer: 'perawatan', asal_bastl: true }); // penanaman closed: blok diserahkan ke perawatan BUMDES
     if (p.tipe === 'rotasi') await upd('blok', { id: b.id }, { tgl_rotasi_terakhir: G.today() });
     toast(`BA terbit: ${jenis.join(' + ')}.${v2 ? p.tipe === 'cek1' ? ' Termin 75% siap ditagih.' : sisa ? ` Vendor menyulam ${sisa} tanaman mati, lalu termin 25% siap ditagih.` : ' Termin 25% siap ditagih.' : ''}`);
