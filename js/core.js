@@ -109,8 +109,15 @@ export async function rpcOrQueue(fn, args, local = []) {
 // buang antrean yang belum terkirim (mis. data anggota tim yang dibatalkan)
 export function dropOutbox(pred) { const n = outbox.length; outbox = outbox.filter(o => !pred(o)); saveOB(); return n - outbox.length; }
 let flushing = false;
+// antrean yang gagal karena data ditolak server disimpan terpisah (tidak dibuang) supaya bisa diperiksa / dikirim ulang
+const OBG = 'hm-outbox-gagal';
+export const outboxGagal = () => { try { return JSON.parse(localStorage.getItem(OBG) || '[]'); } catch (e) { return []; } };
+const simpanGagal = (o, e) => { try { const g = outboxGagal(); g.push({ ...o, gagal: { status: e.status, pesan: e.message, at: new Date().toISOString(), user: SB.user()?.id } }); localStorage.setItem(OBG, JSON.stringify(g.slice(-500))); } catch (x) {} };
+export async function kirimUlangGagal() { const g = outboxGagal(); if (!g.length) return 0; outbox.push(...g.map(({ gagal, ...o }) => o)); saveOB(); try { localStorage.removeItem(OBG); } catch (e) {} await flush(); return g.length; }
 export async function flush() {
-  if (flushing || !outbox.length) return; flushing = true;
+  if (flushing || !outbox.length) return;
+  if (SB.mode !== 'demo' && !SB.user()) return; // belum masuk / sesi habis: tunggu login, antrean tetap disimpan
+  flushing = true;
   try {
     while (outbox.length) {
       const o = outbox[0];
@@ -121,7 +128,13 @@ export async function flush() {
         else await SB.update(o.t, o.match, o.patch);
         outbox.shift(); saveOB();
       }
-      catch (e) { if (e.net) { netState(false); break; } if (e.status === 409) { outbox.shift(); saveOB(); continue; } console.warn('outbox drop', o, e); outbox.shift(); saveOB(); toast('Satu data gagal disimpan: ' + e.message); }
+      catch (e) {
+        if (e.net) { netState(false); break; }
+        if (e.status === 409) { outbox.shift(); saveOB(); continue; }
+        // sesi login habis / ditolak sementara / server bermasalah: berhenti, antrean TIDAK dibuang
+        if ([401, 403, 408, 429].includes(e.status) || e.status >= 500 || !SB.user()) { toast(e.status === 401 || e.status === 403 || !SB.user() ? 'Login berakhir. Masuk lagi; data di HP akan dikirim otomatis.' : 'Server sibuk, data di HP dikirim ulang nanti.', 4000); break; }
+        console.warn('outbox gagal', o, e); simpanGagal(o, e); outbox.shift(); saveOB(); toast('Satu data ditolak server dan disimpan di HP untuk diperiksa: ' + e.message, 5000);
+      }
     }
     if (!outbox.length) { netState(true); await loadAll(); window.dispatchEvent(new Event('hm:data')); }
   } finally { flushing = false; }

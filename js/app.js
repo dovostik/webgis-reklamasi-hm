@@ -4,7 +4,7 @@ import { blokCard as ksBlokCard, bindKS } from './kirimselesai.js';
 import { blokCard as bayarCard, bindBlokCard as bindBayar } from './bayar.js';
 import { renderVendor } from './vendor.js';
 import { SB } from './sb.js';
-import { S, L, loadAll, derive, ins, upd, flush, pending, netState, isOnline, notify, viewing, setViewAs, $, $$, toast, sheet, confirmSheet, uid, nm, newMap, locateControl, fileUrl, uploadOrQueue, pickPhoto, pickPhotoGeo, GPS } from './core.js';
+import { S, L, loadAll, derive, ins, upd, flush, pending, outboxGagal, kirimUlangGagal, netState, isOnline, notify, viewing, setViewAs, $, $$, toast, sheet, confirmSheet, uid, nm, newMap, locateControl, fileUrl, uploadOrQueue, pickPhoto, pickPhotoGeo, GPS } from './core.js';
 import { inBlok } from './exif.js';
 import * as G from './logic.js';
 import { downloadTiles, tileList, tileInfo, tileJob, canInstall, isInstalled, promptInstall, persist, loadOrtho, ORTHO, SLOTS, orthoKey } from './offline.js';
@@ -717,10 +717,11 @@ function renderAkun() {
   shell('Akun saya', null, `<div class="stack"><div class="card stack"><dl class="kv"><dt>Nama</dt><dd>${esc(S.me.nama)}</dd><dt>Jabatan</dt><dd>${esc(S.me.jabatan || '–')}</dd><dt>Peran</dt><dd>${esc(G.ROLE_LBL[role()])}</dd><dt>Email</dt><dd>${esc(SB.user()?.email || '–')}</dd></dl>
     <button class="btn ghost block" id="pwChg">Ganti kata sandi</button></div>
     ${jobPendingCard()}
-    <div class="card stack"><button class="btn ghost block" id="sync">Perbarui data</button><button class="btn ghost block" id="updApp">Perbarui aplikasi</button><p class="small muted" style="margin:0;text-align:center" id="appV"></p><button class="btn bad block" id="out">Keluar</button>
+    <div class="card stack"><button class="btn ghost block" id="sync">Perbarui data</button><button class="btn ghost block" id="updApp">Perbarui aplikasi</button>${outboxGagal().length ? `<button class="btn ghost block" id="obGagal" style="color:var(--warn);border-color:var(--warn)">Kirim ulang ${outboxGagal().length} data yang pernah ditolak</button>` : ''}<p class="small muted" style="margin:0;text-align:center" id="appV"></p><button class="btn bad block" id="out">Keluar</button>
     <p class="note">Pasang di layar utama: buka menu browser lalu pilih "Tambahkan ke layar utama".</p></div></div>`);
   $('#sync').addEventListener('click', async () => { await flush(); await loadAll(); toast('Data diperbarui.'); });
   appVersi(); $('#updApp').addEventListener('click', perbaruiApp);
+  const og = $('#obGagal'); if (og) og.addEventListener('click', async () => { const n = await kirimUlangGagal(); toast(`${n} data dikirim ulang.`); route(); });
   $('#out').addEventListener('click', async () => { if (pending() && !(await confirmSheet('Masih ada data yang belum terkirim. Tetap keluar?', 'Keluar', true))) return; await SB.logout(); location.hash = ''; renderLogin(); });
   $('#pwChg').addEventListener('click', pwSheet);
   bindJobPending();

@@ -91,7 +91,11 @@ async function terimaAnggota(s, rerender) {
     res = r; if (r.done) break; toast(`QR ${r.got}/${r.n} diterima. Scan QR berikutnya.`, 1500);
   }
   let d; try { d = await col.data(); } catch (e) { return toast('Data QR rusak. Ulangi dari awal.'); }
-  if (d.s !== s.id) return toast('Data ini untuk sesi inspeksi lain.');
+  // data dari sesi lain: tolak bila sesi itu ada (salah sesi); bila tidak dikenal (mis. sesi pagi yang hilang di HP GL), boleh dialihkan ke sesi ini
+  if (d.s !== s.id) {
+    if (S.sesi.some(x => x.id === d.s)) return toast('Data ini untuk sesi inspeksi lain.');
+    if (!(await confirmSheet(`Data ${esc(d.nm)} berasal dari sesi inspeksi lain yang tidak ada di HP ini (mis. sesi sebelum logout). Masukkan ke sesi ini?`, 'Masukkan'))) return;
+  }
   if (s.selesai_at) return toast('Sesi ini sudah ditutup.');
   const p = S.periode.find(x => x.id === s.periode_id), verif = s.tipe === 'verifikasi', now = new Date().toISOString();
   const judged = new Set(S.tag_event.filter(e => e.sesi_id === s.id).map(e => e.tag_id)), local = [], ok = [], skip = [];
@@ -120,7 +124,7 @@ async function terimaAnggota(s, rerender) {
   }
   const items = [...(d.it || []), ...(d.tr?.length ? [{ cid: 'trk-' + d.a, kind: 'track', track: d.tr }] : [])];
   try {
-    const r = await rpcOrQueue('tim_kirim2', { p_sesi: s.id, p_kode: d.k, p_anggota: d.a, p_token: d.tk, p_nama: d.nm, p_zona: d.z || null, p_items: items }, local);
+    const r = await rpcOrQueue('tim_kirim2', { p_sesi: s.id, p_kode: d.s === s.id ? d.k : (s.kode ?? null), p_anggota: d.a, p_token: d.tk, p_nama: d.nm, p_zona: d.z || null, p_items: items }, local);
     if (r.sent) { try { await loadAll(); } catch (e) {} }
     sheet(`<div class="stack"><h2>Data ${esc(d.nm)} diterima</h2><p style="margin:0">${ok.length} penilaian tag masuk ke sesi ini${d.sel ? '; bagian anggota ini tercatat selesai' : ''}. ${r.sent ? 'Sudah terkirim ke server.' : 'Tersimpan di HP Anda, terkirim otomatis saat ada sinyal.'}</p>
       ${cek.length ? `<div class="alert bad"><b>${cek.length} perlu dicek (kemungkinan salah ketik):</b><ul class="small" style="margin:4px 0 0;padding-left:18px">${cek.slice(0, 12).map(x => `<li>${esc(x)}</li>`).join('')}</ul><span class="small">Bila salah, minta anggota mencatat ulang lalu cek di "catatan diketik manual".</span></div>` : ''}

@@ -21,6 +21,8 @@ function hdr(extra = {}) {
 }
 async function req(path, opts = {}, retry = true) {
   let r;
+  // token hampir habis: perbarui dulu (satu kali untuk semua permintaan yang berjalan bersamaan)
+  if (retry && session?.refresh_token && session.expires_at && session.expires_at * 1000 < Date.now() + 60000 && !path.startsWith('/auth/')) { await refresh(); if (opts.headers?.Authorization && session?.access_token) opts.headers = { ...opts.headers, Authorization: 'Bearer ' + session.access_token }; }
   // sinyal lemah: batasi waktu tunggu agar aplikasi beralih ke data di HP (unggah file diberi waktu lebih lama)
   const ctl = new AbortController(); const tmo = setTimeout(() => ctl.abort(), opts.body instanceof Blob ? 90000 : 15000);
   try { r = await fetch(base() + path, { ...opts, signal: ctl.signal }); }
@@ -35,11 +37,19 @@ async function req(path, opts = {}, retry = true) {
   if (!r.ok) throw new ApiError((body && (body.message || body.msg || body.error_description || body.error)) || ('HTTP ' + r.status), r.status, body);
   return body;
 }
-async function refresh() {
+// satu proses perbarui token sekaligus: puluhan permintaan paralel yang kena 401 tidak boleh masing-masing memakai
+// refresh token yang sama (ditolak / kena batas 429 lalu sesi terhapus = "keluar sendiri")
+let refreshing = null;
+function refresh() { if (!refreshing) refreshing = doRefresh().finally(() => { setTimeout(() => { refreshing = null; }, 0); }); return refreshing; }
+async function doRefresh() {
   try {
     const s = await req('/auth/v1/token?grant_type=refresh_token', { method: 'POST', headers: { apikey: CONFIG.SUPABASE_ANON_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ refresh_token: session.refresh_token }) }, false);
     saveSession(s); return true;
-  } catch (e) { if (!e.net) saveSession(null); return false; }
+  } catch (e) {
+    // hanya hapus sesi bila refresh token memang ditolak; batas permintaan (429) / gangguan server: coba lagi nanti
+    if (!e.net && [400, 401, 403].includes(e.status) && !/already used|rate/i.test(String(e.body?.error_description || e.body?.msg || e.message))) saveSession(null);
+    return false;
+  }
 }
 const enc = v => encodeURIComponent(v);
 function qs(q = {}) {
