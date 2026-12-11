@@ -8,7 +8,7 @@ import * as G from './logic.js';
 import { isRole } from './app.js';
 const { esc, tgl, jam } = G;
 const nmOf = id => S.profiles.find(p => p.id === id)?.nama || '';
-export const LBL = { paksa: 'Pindah paksa', mati: 'Mati / afkir', selisih: 'Selisih hitung', pinjam: 'Pinjam bedengan' };
+export const LBL = { paksa: 'Pindah paksa', mati: 'Mati / afkir', selisih: 'Selisih hitung', pinjam: 'Pinjam bedengan', campur: 'Campur jenis' };
 export const ajuan = () => S.nursery_ajuan || [];
 export const canSetuju = () => isRole('admin', 'spv', 'suptend');
 const canAju = () => isRole('admin', 'nursery', 'crew');
@@ -24,9 +24,19 @@ export function perekam() {
   return {
     ops, lots,
     async ins(t, row) { ops.push({ o: 'ins', t, row: { ...row } }); if (t === 'lot_log' && row.lot_id) lots.add(row.lot_id); },
-    async upd(t, m, patch) { const cur = t === 'lot' ? S.lot.find(x => x.id === m.id) : null; ops.push({ o: 'upd', t, id: m.id, patch: { ...patch }, cek: cur ? { jumlah: cur.jumlah } : null }); if (t === 'lot') lots.add(m.id); }
+    async upd(t, m, patch) {
+      if (t === 'barang') { const b = S.barang.find(x => x.nama === m.nama); if (b && patch.stok != null) ops.push({ o: 'stok', t, nama: m.nama, delta: Number(patch.stok) - Number(b.stok) }); return; }
+      const cur = t === 'lot' ? S.lot.find(x => x.id === m.id) : null; ops.push({ o: 'upd', t, id: m.id, patch: { ...patch }, cek: cur ? { jumlah: cur.jumlah } : null }); if (t === 'lot') lots.add(m.id); }
   };
 }
+// jenis baru dicampur ke bedengan yang tidak memenuhi aturan: boleh, asal ada alasan dan disetujui SPV / Suptend.
+// Pertama kali muncul kolom alasan; tekan lagi setelah diisi. Mengembalikan alasan, atau null bila belum diisi.
+export function alasanCampur(box, er) {
+  const i = box.querySelector('.campA');
+  if (!i) { er.insertAdjacentHTML('beforebegin', '<label class="f">Alasan mencampur jenis <small>wajib · diajukan ke SPV / Suptend</small><input class="campA" placeholder="mis. sisa sedikit, bedengan kosong dipakai jenis lain"></label>'); box.querySelector('.campA').focus(); return null; }
+  return i.value.trim() || null;
+}
+export const CAMPUR_INFO = ' Bila tetap ingin dicampur, isi alasan lalu tekan lagi; akan diajukan ke SPV / Suptend.';
 // penulis langsung (tanpa persetujuan)
 export const langsung = { ins: (t, row) => ins(t, row), upd: (t, m, p) => upd(t, m, p) };
 

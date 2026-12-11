@@ -8,7 +8,7 @@ import { denahSVG, CLC } from './denah.js';
 import { opnameCard, bindOpnameCard, activeOpname } from './opname.js';
 import { ajukanPindah, ajukanKirim, belumSiapN, nurseryCard, bindPaksa } from './paksa.js';
 import { kirimCard as ksKirimCard, bindKS } from './kirimselesai.js';
-import { perekam, langsung, ajukan, toastAju, ajuanCard, bindAjuan, ajuanLot, ajuanBed } from './ajuan.js';
+import { perekam, langsung, ajukan, toastAju, ajuanCard, bindAjuan, ajuanLot, ajuanBed, alasanCampur, CAMPUR_INFO } from './ajuan.js';
 const lsGet = (k, d) => { try { return localStorage.getItem(k) ?? d; } catch (e) { return d; } };
 const lsSet = (k, v) => { try { localStorage.setItem(k, v); } catch (e) {} };
 let denahQ = '';
@@ -123,10 +123,13 @@ function bedSheet(kode, shell) {
       const who = getCrew(box); if (!who) { er.textContent = 'Isi nama pencatat.'; er.hidden = false; return; }
       if (!(n > 0)) { er.textContent = 'Isi jumlah bibit.'; er.hidden = false; return; }
       if (n > cap - f) { er.textContent = `Bedengan hanya muat ${fmt(cap - f)} lagi.`; er.hidden = false; return; }
-      if (ls.length && !ls.some(x => x.jenis === j)) { const empty = S.bedengan.some(x => L.tahapOf(x.kode) === 'Penyapihan' && x.status === 'aktif' && L.fill(x.kode) === 0); if (empty || f > cap / 2 || new Set(ls.map(x => x.jenis)).size >= 2) { er.textContent = `${jn(j)} belum ada di bedengan ini. Jenis baru hanya boleh dicampur bila tidak ada bedengan kosong dan bedengan ini terisi ≤ ½. Jenis yang sudah ada di sini (${[...new Set(ls.map(x => jn(x.jenis)))].join(', ')}) boleh ditambah.`; er.hidden = false; return; } }
-      const id = uid(); await ins('lot', { id, bedengan: kode, jenis: j, jumlah: n, tgl_sapih: G.today(), tgl_masuk: G.today(), created_by: S.me.id });
-      await ins('lot_log', { lot_id: id, tipe: 'baru', n, oleh: S.me.id, nama_pencatat: who });
-      const pb = S.barang.find(x => x.nama === 'Polybag kecil'); if (pb && pb.stok != null) { await upd('barang', { nama: pb.nama }, { stok: Number(pb.stok) - n }); await ins('barang_tx', { barang: pb.nama, tipe: 'keluar', n, keperluan: 'Penyapihan', lokasi: 'Nursery ' + kode, oleh: S.me.id }); }
+      let campur = null;
+      if (ls.length && !ls.some(x => x.jenis === j)) { const empty = S.bedengan.some(x => L.tahapOf(x.kode) === 'Penyapihan' && x.status === 'aktif' && L.fill(x.kode) === 0); if (empty || f > cap / 2 || new Set(ls.map(x => x.jenis)).size >= 2) { campur = alasanCampur(box, er); if (!campur) { er.textContent = `${jn(j)} belum ada di bedengan ini. Jenis baru hanya boleh dicampur bila tidak ada bedengan kosong dan bedengan ini terisi ≤ ½. Jenis yang sudah ada di sini (${[...new Set(ls.map(x => jn(x.jenis)))].join(', ')}) boleh ditambah.` + CAMPUR_INFO; er.hidden = false; return; } } }
+      const W = campur ? perekam() : langsung;
+      const id = uid(); await W.ins('lot', { id, bedengan: kode, jenis: j, jumlah: n, tgl_sapih: G.today(), tgl_masuk: G.today(), created_by: S.me.id });
+      await W.ins('lot_log', { lot_id: id, tipe: 'baru', n, ket: campur ? 'campur jenis: ' + campur : null, oleh: S.me.id, nama_pencatat: who });
+      const pb = S.barang.find(x => x.nama === 'Polybag kecil'); if (pb && pb.stok != null) { await W.upd('barang', { nama: pb.nama }, { stok: Number(pb.stok) - n }); await W.ins('barang_tx', { barang: pb.nama, tipe: 'keluar', n, keperluan: 'Penyapihan', lokasi: 'Nursery ' + kode, oleh: S.me.id }); }
+      if (campur) { await ajukan({ jenis: ['campur'], judul: `${kode}: lot baru ${jn(j)} ${fmt(n)} bibit dicampur dengan ${[...new Set(ls.map(x => jn(x.jenis)))].join(', ')}`, alasan: campur, who, bedengan: kode, rec: W }); close(); toastAju(); renderNursery(shell); return; }
       close(); toast(`Lot ${jn(j)} ${fmt(n)} bibit ditambahkan.`); renderNursery(shell);
     });
   });
@@ -272,11 +275,11 @@ function fillSheet(kode, shell) {
       const lebih = all > l.jumlah, buang = all < l.jumlah && q('#fsSisa').checked, cat = q('#fsC').value.trim();
       if ((lebih || buang) && !cat) return fail(lebih ? `Fisik ${fmt(all - l.jumlah)} lebih banyak dari catatan lot asal. Isi catatan selisihnya.` : 'Isi catatan selisih untuk sisa yang tidak ada fisiknya.');
       const early = mode === 'prev' && !L.stage(l).due, alasan = q('#fsA').value.trim(); if (early && !alasan) return fail('Isi alasan memindah lebih awal.');
-      const ls = L.lotsIn(kode); if (ls.length && !ls.some(x => x.jenis === l.jenis)) { const empty = (T === 'BST' ? L.realBST(b.cluster) : S.bedengan.filter(x => L.tahapOf(x.kode) === T)).some(x => x.status === 'aktif' && x.kode !== kode && L.fill(x.kode) === 0); if (empty || L.fill(kode) > cap / 2 || new Set(ls.map(x => x.jenis)).size >= 2) return fail(`${jn(l.jenis)} belum ada di bedengan ini. Jenis baru hanya boleh dicampur bila tidak ada bedengan kosong dan bedengan ini terisi ≤ ½.`); }
+      let campur = null; const ls = L.lotsIn(kode); if (ls.length && !ls.some(x => x.jenis === l.jenis)) { const empty = (T === 'BST' ? L.realBST(b.cluster) : S.bedengan.filter(x => L.tahapOf(x.kode) === T)).some(x => x.status === 'aktif' && x.kode !== kode && L.fill(x.kode) === 0); if (empty || L.fill(kode) > cap / 2 || new Set(ls.map(x => x.jenis)).size >= 2) { campur = alasanCampur(box, er); if (!campur) return fail(`${jn(l.jenis)} belum ada di bedengan ini. Jenis baru hanya boleh dicampur bila tidak ada bedengan kosong dan bedengan ini terisi ≤ ½.` + CAMPUR_INFO); } }
       q('#fsOk').disabled = true;
       // pembesaran → BST sebelum waktunya: perlu izin SPV atau Suptend
       // pindah sebelum waktunya, mati/afkir, atau selisih hitung: diajukan dulu ke SPV atau Suptend
-      const aju = early || mt || af || lebih || buang, W = aju ? perekam() : langsung;
+      const aju = early || mt || af || lebih || buang || campur, W = aju ? perekam() : langsung;
       try {
         const id = uid(); const ket = 'dari ' + l.bedengan + (early ? ` (lebih awal ${L.stage(l).left} hari: ${alasan})` : '');
         await W.ins('lot', { id, bedengan: kode, jenis: l.jenis, jumlah: n, tgl_sapih: l.tgl_sapih, tgl_masuk: mode === 'prev' ? G.today() : l.tgl_masuk, sumber: l.sumber || 'mandiri', beli_id: l.beli_id || null, created_by: S.me.id });
@@ -287,7 +290,7 @@ function fillSheet(kode, shell) {
         if (buang) await W.ins('lot_log', { lot_id: l.id, tipe: 'opname', n: -(l.jumlah - all), ket: 'selisih hitung saat pindah (kurang): ' + cat, oleh: S.me.id, nama_pencatat: who });
         await W.upd('lot', { id: l.id }, { jumlah: lebih || buang ? 0 : l.jumlah - all });
         await W.ins('lot_log', { lot_id: l.id, tipe: 'pindah_keluar', n, ket: 'ke ' + kode + (early ? ` (lebih awal: ${alasan})` : '') + ((lebih || buang) && cat ? ' · ' + cat : ''), oleh: S.me.id, nama_pencatat: who });
-        if (aju) { await ajukan({ jenis: [...(early ? ['paksa'] : []), ...(mt || af ? ['mati'] : []), ...(lebih || buang ? ['selisih'] : [])], judul: `${l.bedengan} → ${kode}: ${fmt(n)} ${jn(l.jenis)}${early ? ` (${L.stage(l).left} hari lebih awal)` : ''}${mt || af ? `, mati ${fmt(mt)} afkir ${fmt(af)}` : ''}${lebih ? `, lebih ${fmt(all - l.jumlah)}` : buang ? `, kurang ${fmt(l.jumlah - all)}` : ''}`, alasan: [alasan, cat].filter(Boolean).join(' · ') || null, who, bedengan: kode, rec: W }); close(); toastAju(); renderNursery(shell); return; }
+        if (aju) { await ajukan({ jenis: [...(early ? ['paksa'] : []), ...(mt || af ? ['mati'] : []), ...(lebih || buang ? ['selisih'] : []), ...(campur ? ['campur'] : [])], judul: `${l.bedengan} → ${kode}: ${fmt(n)} ${jn(l.jenis)}${campur ? ' (dicampur)' : ''}${early ? ` (${L.stage(l).left} hari lebih awal)` : ''}${mt || af ? `, mati ${fmt(mt)} afkir ${fmt(af)}` : ''}${lebih ? `, lebih ${fmt(all - l.jumlah)}` : buang ? `, kurang ${fmt(l.jumlah - all)}` : ''}`, alasan: [alasan, cat, campur && 'campur jenis: ' + campur].filter(Boolean).join(' · ') || null, who, bedengan: kode, rec: W }); close(); toastAju(); renderNursery(shell); return; }
         close(); toast(`${fmt(n)} ${jn(l.jenis)} dipindah dari ${l.bedengan} ke ${kode}.`); renderNursery(shell);
       } catch (x) { q('#fsOk').disabled = false; fail(x.message); }
     });
@@ -375,14 +378,14 @@ function moveSheet(l, shell, mode) {
       const alasanP = paksa ? q('#mvP').value.trim() : ''; if (paksa && !alasanP) return fail('Isi catatan pindah paksa.');
       if (md > l.jumlah) return fail(`Mati + afkir melebihi ${fmt(l.jumlah)} bibit di ${l.bedengan}.`);
       if ((lebih || buang) && !cat) return fail(lebih ? `Fisik ${fmt(all - l.jumlah)} lebih banyak dari catatan. Isi catatan selisihnya.` : 'Isi catatan selisih untuk sisa yang tidak ada fisiknya.');
-      const per = {}; plan.forEach(x => { per[x.bed] = (per[x.bed] || 0) + x.n; });
+      const per = {}; plan.forEach(x => { per[x.bed] = (per[x.bed] || 0) + x.n; }); let campur = null; const campK = [];
       for (const [k, n] of Object.entries(per)) {
         const b = S.bedMap[k]; if (n > roomOf(b)) return fail(`${k} hanya muat ${fmt(roomOf(b))} lagi.`);
-        const ls = L.lotsIn(k); if (ls.length && !ls.some(x => x.jenis === l.jenis)) { const empty = targets.some(x => x.kode !== k && L.fill(x.kode) === 0 && !per[x.kode]); if (empty || L.fill(k) > capOf(b) / 2 || new Set(ls.map(x => x.jenis)).size >= 2) return fail(`${k}: ${jn(l.jenis)} belum ada di bedengan itu. Jenis baru hanya boleh dicampur bila tidak ada bedengan kosong dan bedengan terisi ≤ ½.`); }
+        const ls = L.lotsIn(k); if (ls.length && !ls.some(x => x.jenis === l.jenis)) { const empty = targets.some(x => x.kode !== k && L.fill(x.kode) === 0 && !per[x.kode]); if (empty || L.fill(k) > capOf(b) / 2 || new Set(ls.map(x => x.jenis)).size >= 2) { campur = campur || alasanCampur(box, er); if (!campur) return fail(`${k}: ${jn(l.jenis)} belum ada di bedengan itu. Jenis baru hanya boleh dicampur bila tidak ada bedengan kosong dan bedengan terisi ≤ ½.` + CAMPUR_INFO); campK.push(k); } }
       }
       q('#mvOk').disabled = true;
       const pk = paksa ? ` (pindah paksa, ${st.left} hari lebih awal: ${alasanP})` : '';
-      const aju = paksa || md || lebih || buang, W = aju ? perekam() : langsung;
+      const aju = paksa || md || lebih || buang || campur, W = aju ? perekam() : langsung;
       try {
         // mati / afkir saat dipindah dicatat dulu di lot asal
         if (m.mati) await W.ins('lot_log', { lot_id: l.id, tipe: 'mati', n: m.mati, ket: 'saat pindah ke ' + toLbl, oleh: S.me.id, nama_pencatat: who });
@@ -392,7 +395,7 @@ function moveSheet(l, shell, mode) {
         if (lebih) await W.ins('lot_log', { lot_id: l.id, tipe: 'opname', n: all - l.jumlah, ket: 'selisih hitung saat pindah (lebih): ' + cat, oleh: S.me.id, nama_pencatat: who });
         if (buang) await W.ins('lot_log', { lot_id: l.id, tipe: 'opname', n: -(l.jumlah - all), ket: 'selisih hitung saat pindah (kurang): ' + cat, oleh: S.me.id, nama_pencatat: who });
         await W.upd('lot', { id: l.id }, { jumlah: lebih || buang ? 0 : l.jumlah - all }); await W.ins('lot_log', { lot_id: l.id, tipe: 'pindah_keluar', n: tot, ket: 'ke ' + Object.keys(per).join(', ') + pk + (cat && (lebih || buang) ? ' · ' + cat : ''), oleh: S.me.id, nama_pencatat: who });
-        if (aju) { await ajukan({ jenis: [...(paksa ? ['paksa'] : []), ...(md ? ['mati'] : []), ...(lebih || buang ? ['selisih'] : [])], judul: `${l.bedengan} → ${Object.keys(per).join(', ')}: ${fmt(tot)} ${jn(l.jenis)}${paksa ? ` (pindah paksa ${st.left} hari lebih awal)` : ''}${md ? `, mati ${fmt(m.mati)} afkir ${fmt(m.afk)}` : ''}${lebih ? `, lebih ${fmt(all - l.jumlah)}` : buang ? `, kurang ${fmt(l.jumlah - all)}` : ''}`, alasan: [alasanP, cat].filter(Boolean).join(' · ') || null, who, bedengan: l.bedengan, rec: W }); close(); toastAju(); renderNursery(shell); return; }
+        if (aju) { await ajukan({ jenis: [...(paksa ? ['paksa'] : []), ...(md ? ['mati'] : []), ...(lebih || buang ? ['selisih'] : []), ...(campur ? ['campur'] : [])], judul: `${l.bedengan} → ${Object.keys(per).join(', ')}: ${fmt(tot)} ${jn(l.jenis)}${campur ? ` (dicampur di ${campK.join(', ')})` : ''}${paksa ? ` (pindah paksa ${st.left} hari lebih awal)` : ''}${md ? `, mati ${fmt(m.mati)} afkir ${fmt(m.afk)}` : ''}${lebih ? `, lebih ${fmt(all - l.jumlah)}` : buang ? `, kurang ${fmt(l.jumlah - all)}` : ''}`, alasan: [alasanP, cat, campur && 'campur jenis: ' + campur].filter(Boolean).join(' · ') || null, who, bedengan: l.bedengan, rec: W }); close(); toastAju(); renderNursery(shell); return; }
         close(); toast(`${fmt(tot)} bibit dipindah ke ${Object.keys(per).join(', ')}.${md ? ` Mati ${fmt(m.mati)}, afkir ${fmt(m.afk)} tercatat.` : ''}${lebih ? ` Lebih ${fmt(all - l.jumlah)} dicatat sebagai selisih.` : buang ? ` Selisih ${fmt(l.jumlah - all)} dicatat.` : ''}`, 3500); renderNursery(shell);
       } catch (x) { q('#mvOk').disabled = false; fail(x.message); }
     });

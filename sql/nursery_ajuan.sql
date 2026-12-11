@@ -52,8 +52,10 @@ begin
   if exists (select 1 from opname where status = 'berjalan') then raise exception 'Stock opname sedang berjalan. Setujui setelah opname selesai.' using errcode = 'P0001'; end if;
   for o in select value from jsonb_array_elements(a.ops) loop
     t := o->>'t';
-    if t not in ('lot','lot_log','bedengan_pinjam') then raise exception 'Tabel % tidak diizinkan.', t using errcode = 'P0001'; end if;
-    if o->>'o' = 'ins' then
+    if t not in ('lot','lot_log','bedengan_pinjam','barang','barang_tx') then raise exception 'Tabel % tidak diizinkan.', t using errcode = 'P0001'; end if;
+    if o->>'o' = 'stok' and t = 'barang' then
+      update barang set stok = stok + (o->>'delta')::numeric where nama = o->>'nama' and stok is not null;
+    elsif o->>'o' = 'ins' and t <> 'barang' then
       select string_agg(quote_ident(k), ',') into cols from jsonb_object_keys(o->'row') k
         where exists (select 1 from information_schema.columns c where c.table_schema = 'public' and c.table_name = t and c.column_name = k);
       execute format('insert into public.%I (%s) select %s from jsonb_populate_record(null::public.%I, $1)', t, cols, cols, t) using o->'row';
