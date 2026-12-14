@@ -3,6 +3,7 @@ import { approveCard, bindPaksa } from './paksa.js';
 import { setujuCard, bindAjuan, menunggu as ajuanMenunggu } from './ajuan.js';
 import { blokCard as ksBlokCard, bindKS } from './kirimselesai.js';
 import { blokCard as bayarCard, bindBlokCard as bindBayar } from './bayar.js';
+import { paketCard, bindPaket } from './paket.js';
 import { renderVendor } from './vendor.js';
 import { SB } from './sb.js';
 import { S, L, loadAll, derive, ins, upd, flush, pending, outboxGagal, kirimUlangGagal, netState, isOnline, notify, viewing, setViewAs, $, $$, toast, sheet, confirmSheet, uid, nm, newMap, locateControl, fileUrl, uploadOrQueue, pickPhoto, pickPhotoGeo, GPS } from './core.js';
@@ -220,7 +221,7 @@ export function progresTanam(b) {
   const tf = Math.max(n.pio, R.f), ts = Math.max(n.sis, R.s), target = tf + ts, done = Math.min(f, tf) + Math.min(s, ts);
   return { pct: target ? Math.min(100, done / target * 100) : 0, f, s, tf, ts, tot: f + s, target, hari };
 }
-const rawatBar = pr => `<div class="row between small"><b>Progres perawatan</b><b>${fmt(pr.pct, 0)}%</b></div><div class="bar" style="margin:4px 0"><span style="width:${pr.pct}%;background:var(--pend,#4F86C6)"></span></div><p class="small muted" style="margin:0">${pr.selesai ? `Selesai · NPK terpakai ${fmt(pr.used, 1)} kg` : `NPK terpakai ${fmt(pr.used, 1)} dari ${fmt(pr.need, 1)} kg (100 g/pohon)${pr.hari ? `<br>NPK diterima hari ini ${fmt(pr.hari, 1)} kg: dihitung terpakai mulai besok.` : ''}`}</p>`;
+const rawatBar = pr => `<div class="row between small"><b>Progres perawatan</b><b>${fmt(pr.pct, 0)}%</b></div><div class="bar" style="margin:4px 0"><span style="width:${pr.pct}%;background:var(--pend,#4F86C6)"></span></div><p class="small muted" style="margin:0">${!(pr.parts || []).length ? 'Paket rotasi ini tanpa material; progres dari pekerjaan di lapangan.' : pr.parts.map(x => pr.selesai ? `Selesai · ${x.lbl} terpakai ${fmt(x.used, 1)} ${x.sat}` : `${x.lbl} terpakai ${fmt(x.used, 1)} dari ${fmt(x.need, 1)} ${x.sat} (${x.kel === 'npk' ? '100 g/pohon' : '4 L/Ha'})${x.hari ? ` · diterima hari ini ${fmt(x.hari, 1)} ${x.sat}, dihitung mulai besok` : ''}`).join('<br>')}</p>`;
 const rotAktif = b => { const ps = L.periodes(b.id).filter(p => p.tipe === 'rotasi'); return ps.find(p => p.status === 'pelaksanaan') || null; };
 const progBar = pr => `<div class="row between small"><b>Progres penanaman</b><b>${fmt(pr.pct, 0)}%</b></div><div class="bar" style="margin:4px 0"><span style="width:${pr.pct}%;background:var(--tanam,#8E44AD)"></span></div><p class="small muted" style="margin:0">Tertanam ${fmt(pr.tot)} dari ${fmt(pr.target)} bibit · FG ${fmt(pr.f)}/${fmt(pr.tf)} · sisipan ${fmt(pr.s)}/${fmt(pr.ts)}${pr.hari ? `<br>Diterima hari ini ${fmt(pr.hari)} bibit: dihitung tertanam mulai besok.` : ''}</p>`;
 // kunci urut perawatan: tanggal rotasi terakhir (belum pernah = paling atas)
@@ -335,7 +336,7 @@ function hijauAuto() {
 function showBlokSheet(id) {
   const b = S.blokMap[id]; const s = L.blokStatus(b);
   sheet(`<div class="stack"><div class="row between"><div><div class="eyebrow">${b.layer === 'bastl' ? 'BASTL 2026 · ExDAS' : b.layer === 'perawatan' ? 'Perawatan · ' + esc(b.pit || '') : 'Reklamasi berhasil'}</div><h2>${esc(G.blokName(b))}</h2></div><span class="pill s-${s.k}">${esc(s.t)}</span></div>
-    <dl class="kv"><dt>Luas</dt><dd>${fmt(b.ha, 2)} Ha</dd>${(pr => pr ? `<dt>Progres perawatan</dt><dd><b>${fmt(pr.pct, 0)}%</b> <small class="muted">(NPK ${fmt(pr.used, 1)}/${fmt(pr.need, 1)} kg)</small></dd>` : '')(b.layer === 'perawatan' ? L.progresRawat(rotAktif(b)) : null)}${(pr => pr ? `<dt>Progres tanam</dt><dd><b>${fmt(pr.pct, 0)}%</b> <small class="muted">(${pr.selesai ? `selesai · ${fmt(pr.tot)} bibit` : `${fmt(pr.tot)}/${fmt(pr.target)} bibit`})</small></dd>` : '')(progresTanam(b))}${(h => h ? `<dt>% hijau</dt><dd>${fmt(h.pct, 1)}% <small class="muted">(${tgl(h.tanggal)})</small></dd>` : '')(hijauLast(b.id))}${b.kode_bastl ? `<dt>Kode BASTL</dt><dd>${esc(b.kode_bastl)}</dd>` : ''}${b.no_bastl ? `<dt>No. BASTL</dt><dd>${esc(b.no_bastl)}</dd>` : ''}${b.layer === 'berhasil' ? `<dt>Tahun reklamasi</dt><dd>${esc(b.tahun || '')}</dd>` : ''}</dl>
+    <dl class="kv"><dt>Luas</dt><dd>${fmt(b.ha, 2)} Ha</dd>${(pr => pr ? `<dt>Progres perawatan</dt><dd><b>${fmt(pr.pct, 0)}%</b> <small class="muted">${(pr.parts || []).length ? '(' + pr.parts.map(x => `${x.lbl} ${fmt(x.used, 1)}/${fmt(x.need, 1)} ${x.sat}`).join(' · ') + ')' : ''}</small></dd>` : '')(b.layer === 'perawatan' ? L.progresRawat(rotAktif(b)) : null)}${(pr => pr ? `<dt>Progres tanam</dt><dd><b>${fmt(pr.pct, 0)}%</b> <small class="muted">(${pr.selesai ? `selesai · ${fmt(pr.tot)} bibit` : `${fmt(pr.tot)}/${fmt(pr.target)} bibit`})</small></dd>` : '')(progresTanam(b))}${(h => h ? `<dt>% hijau</dt><dd>${fmt(h.pct, 1)}% <small class="muted">(${tgl(h.tanggal)})</small></dd>` : '')(hijauLast(b.id))}${b.kode_bastl ? `<dt>Kode BASTL</dt><dd>${esc(b.kode_bastl)}</dd>` : ''}${b.no_bastl ? `<dt>No. BASTL</dt><dd>${esc(b.no_bastl)}</dd>` : ''}${b.layer === 'berhasil' ? `<dt>Tahun reklamasi</dt><dd>${esc(b.tahun || '')}</dd>` : ''}</dl>
     <div class="grid2"><button class="btn ghost" data-close>Tutup</button>${b.layer !== 'berhasil' ? `<a class="btn" href="#blok/${esc(b.id)}">Buka blok</a>` : '<span></span>'}</div></div>`, (box, close) => { box.querySelectorAll('a').forEach(a => a.addEventListener('click', close)); });
 }
 
@@ -407,6 +408,7 @@ function renderBlok(id) {
     if (p.status === 'inspeksi') { const s = S.sesi.find(x => x.periode_id === p.id && !x.selesai_at); act += `<div class="card stack"><h2>Sesi berjalan</h2><p class="small" style="margin:0">Oleh ${esc(nm(s?.oleh))} sejak ${tgl(s?.mulai_at)} ${jam(s?.mulai_at)}.</p><a class="btn block" href="#sesi/${s?.id}">Lanjutkan sesi</a></div>`; }
   }
   act += ksBlokCard(p);
+  if (b.layer === 'perawatan') act += paketCard(b, rotAktif(b));
   act += bayarCard(b);
   // analisa penyelesaian penanaman + tombol batal (SPV / Suptend / admin) selama belum diinspeksi
   if (p && p.tipe === 'cek1' && ['pp_diajukan', 'siap_inspeksi'].includes(p.status) && isRole('admin', 'spv', 'suptend', 'owner')) {
@@ -521,7 +523,7 @@ function renderBlok(id) {
   on('#gAjukan', async () => { await upd('periode', { id: p.id }, { status: 'menunggu_persetujuan', hasil: diajukan() }); toast('BA KP diajukan ke Suptend.'); route(); });
   on('#aPP', async () => { await approvePP(p); route(); });
   on('#aBatal', async () => batalSelesai(b, p));
-  bindBayar(b, route);
+  bindBayar(b, route); bindPaket(b, rotAktif(b), route);
   bindKS(route);
   $$('img[data-ppfoto]').forEach(async im => { try { im.src = await fileUrl('foto', im.dataset.ppfoto); } catch (e) {} });
   on('#gStart', async () => { const sid = uid(); await ins('sesi', { id: sid, periode_id: p.id, blok_id: id, tipe: p.status === 'verifikasi' ? 'verifikasi' : 'inspeksi', oleh: S.me.id }); await upd('periode', { id: p.id }, { status: 'inspeksi' }); location.hash = '#sesi/' + sid; });
@@ -581,18 +583,18 @@ const ppFotos = p => (p.pp?.foto || []).length ? `<div class="grid2">${p.pp.foto
 async function laporTanam(b, p) {
   if (p.tipe === 'cek1' && !p.kirim_selesai) return toast('Menunggu GL Nursery menyatakan semua bibit dan bahan sudah terkirim.', 3500);
   const rawat = p.tipe === 'rotasi', FL = G.ppFotoLbl(p);
-  const stok = rawat ? {} : L.stokTampung(b.id); const foto = [null, null, null, null], meta = [null, null, null, null];
+  const stok = rawat ? {} : L.stokTampung(b.id); const foto = FL.map(() => null), meta = FL.map(() => null);
   // pengajuan ulang setelah dibatalkan: foto pengajuan sebelumnya dipakai lagi (bisa diganti)
   const prev = (p.pp?.batal || []).slice(-1)[0], prevBA = prev?.ba_id && S.ba.find(a => a.id === prev.ba_id);
   const prevN = prev ? (prev.foto || []).filter(Boolean).length || (prevBA?.data?.foto || []).filter(f => f?.src).length : 0;
-  sheet(`<form class="stack" id="lt"><h2>${rawat ? 'Perawatan rotasi ' + p.nomor + ' selesai' : 'BA Penyelesaian Pekerjaan'}</h2><p class="small" style="margin:0">${rawat ? 'Lampirkan 4 foto kegiatan perawatan di blok ini. Foto ini masuk ke lampiran BA Penyelesaian Pekerjaan perawatan.' : 'Isi jumlah bibit yang benar-benar tertanam per jenis. Sisa yang tidak tertanam dikembalikan lewat tombol Kembalikan ke nursery.'}</p>
+  sheet(`<form class="stack" id="lt"><h2>${rawat ? 'Perawatan rotasi ' + p.nomor + ' selesai' : 'BA Penyelesaian Pekerjaan'}</h2><p class="small" style="margin:0">${rawat ? `Lampirkan ${FL.length} foto kegiatan perawatan di blok ini.`+' Foto ini masuk ke lampiran BA Penyelesaian Pekerjaan perawatan.' : 'Isi jumlah bibit yang benar-benar tertanam per jenis. Sisa yang tidak tertanam dikembalikan lewat tombol Kembalikan ke nursery.'}</p>
     ${Object.entries(stok).map(([k, v]) => `<label class="f" for="lt-${k}">${esc(S.jenisMap[k]?.nama)} <small>diterima di lapangan ${fmt(v)}</small><input type="number" min="0" max="${v}" id="lt-${k}" value="${v}" inputmode="numeric"></label>`).join('')}
-    <div class="sec"><h3>4 foto kegiatan <small class="muted">wajib, lokasi harus di dalam blok</small></h3>${prevN ? `<p class="small" style="margin:0 0 6px;color:var(--ok)">Foto dari pengajuan sebelumnya (yang dibatalkan) sudah dipasang. Tekan kotaknya bila ingin mengganti.</p>` : ''}<p class="note" style="margin:0">Paling mudah: tekan tiap kotak lalu pilih <b>Kamera</b> saat berada di dalam blok. Lokasi diambil dari GPS HP dan dicetak di foto. Foto dari <b>Galeri</b> juga bisa: bila lokasi di foto tidak terbaca, dipakai lokasi HP saat memilih, jadi pilih selagi masih di blok.</p><div class="grid2">${FL.map((l, i) => `<button type="button" class="btn ghost" data-pf="${i}" style="flex-direction:column;min-height:110px;padding:6px"><span id="pfi-${i}" class="small muted">+ foto</span><b class="small">${esc(l)}</b></button>`).join('')}</div></div>
+    <div class="sec"><h3>${FL.length} foto kegiatan <small class="muted">wajib, lokasi harus di dalam blok</small></h3>${prevN ? `<p class="small" style="margin:0 0 6px;color:var(--ok)">Foto dari pengajuan sebelumnya (yang dibatalkan) sudah dipasang. Tekan kotaknya bila ingin mengganti.</p>` : ''}<p class="note" style="margin:0">Paling mudah: tekan tiap kotak lalu pilih <b>Kamera</b> saat berada di dalam blok. Lokasi diambil dari GPS HP dan dicetak di foto. Foto dari <b>Galeri</b> juga bisa: bila lokasi di foto tidak terbaca, dipakai lokasi HP saat memilih, jadi pilih selagi masih di blok.</p><div class="grid2">${FL.map((l, i) => `<button type="button" class="btn ghost" data-pf="${i}" style="flex-direction:column;min-height:110px;padding:6px"><span id="pfi-${i}" class="small muted">+ foto</span><b class="small">${esc(l)}</b></button>`).join('')}</div></div>
     <p class="note">${rawat ? 'Setelah dikirim, GL menerima tugas inspeksi 7 hari setelah sulam terakhir. BA Penyelesaian Pekerjaan dan BA Keberhasilan Penilaian terbit setelah hasil inspeksi disetujui.' : 'Peta blok dilampirkan otomatis. Setelah dikirim, Suptend menyetujui BA PP, lalu GL owner menginspeksi 2 minggu setelah disetujui.'}</p>
     <p class="err" id="ltErr" hidden></p><div class="grid2"><button type="button" class="btn ghost" data-close>Batal</button><button class="btn" type="submit">${rawat ? 'Perawatan selesai' : 'Kirim BA PP'}</button></div></form>`, (box, close) => {
     const er = box.querySelector('#ltErr'), err = m => { er.textContent = m; er.hidden = false; };
     if (prev) (async () => {
-      for (let i = 0; i < 4; i++) {
+      for (let i = 0; i < FL.length; i++) {
         const sp = box.querySelector('#pfi-' + i);
         try {
           if (prev.foto?.[i]) { foto[i] = prev.foto[i]; meta[i] = prev.meta?.[i] || null; sp.innerHTML = `<img src="${await fileUrl('foto', foto[i])}" style="width:100%;height:80px;object-fit:cover;border-radius:6px" alt="">`; }
