@@ -174,6 +174,7 @@ export function tugasList() {
     const p = L.aktif(b.id);
     if (isRole('spv') && b.layer === 'bastl' && !b.nama) { out.push({ b, p: null, t: 'Beri nama blok BASTL', k: 'warn' }); continue; }
     if (isRole('spv') && b.layer === 'bastl' && b.nama && !L.periodes(b.id).length && !S.minta.some(m => m.blok_id === b.id)) { out.push({ b, p: null, t: 'Mulai penanaman', k: 'idle' }); continue; }
+    if (isRole('spv') && !p && b.layer === 'perawatan') { const ri = L.rotasiInfo(b); if (ri && ri.dleft <= 30) out.push({ b, p: null, t: `Buka rotasi perawatan (jatuh tempo ${tgl(ri.next)})`, k: ri.dleft < 0 ? 'bad' : 'warn' }); }
     if (isRole('suptend')) {
       if (b.layer === 'bastl' && !b.nama) continue;
       if (p && p.status === 'menunggu_persetujuan') out.push({ b, p, t: 'Setujui dan terbitkan BA', k: 'warn' });
@@ -191,7 +192,7 @@ export function tugasList() {
     if (isRole('exdas') || isRole('bumdes')) {
       if (b.layer === 'bastl' && !b.nama) continue;
       if (isRole('exdas') && b.layer !== 'bastl') continue; // blok yang sudah diserahkan ke BUMDES: riwayat saja
-      if (!p && b.layer === 'perawatan') { const ri = L.rotasiInfo(b); if (ri && ri.dleft <= 30) out.push({ b, p: null, t: `Rotasi perawatan jatuh tempo ${tgl(ri.next)}`, k: ri.dleft < 0 ? 'bad' : 'warn' }); continue; }
+      if (!p && b.layer === 'perawatan') continue; // rotasi dibuka SPV / Suptend
       if (!p) continue;
       if (p.status === 'pelaksanaan') { const ret = L.retensiInfo(p); out.push({ b, p, t: p.tipe === 'cek1' ? `Penanaman berjalan · ${fmt(progresTanam(b)?.pct || 0, 0)}%` : p.tipe === 'retensi' ? (ret?.v2 ? `Sulam ${L.openBlok(b.id).length} tanaman mati · inspeksi retensi ${ret.left > 0 ? tgl(ret.until) : 'segera'}` : ret && ret.left > 0 ? `Retensi dimulai ${tgl(ret.until)}` : 'Retensi berjalan') : `Perawatan berjalan · ${fmt(L.progresRawat(p)?.pct || 0, 0)}%`, k: ret && ret.left > 0 ? 'idle' : 'pend' }); }
       if (p.status === 'ajukan_ba' && p.tipe === 'retensi' && isRole('exdas')) out.push({ b, p, t: 'Ajukan BA Keberhasilan Penilaian Retensi', k: 'warn' });
@@ -359,11 +360,12 @@ function renderBlok(id) {
   }
   // --- vendor ---
   // Suptend / SPV boleh mengaktifkan rotasi perawatan (tindakan vendor lainnya tetap milik BUMDES)
-  const rotStart = !p && b.layer === 'perawatan' && (isRole('bumdes', 'admin', 'suptend', 'spv'));
+  // job dibuka oleh SPV / Suptend / admin; vendor (ExDAS, BUMDES) tidak boleh membuka job sendiri
+  const rotStart = !p && b.layer === 'perawatan' && (isRole('admin', 'suptend', 'spv'));
   if ((isRole('exdas') && b.layer === 'bastl') || (isRole('bumdes') && b.layer === 'perawatan') || isRole('admin') || rotStart) {
     if (!p && b.layer === 'perawatan') {
       const no = L.selesai(id, 'rotasi').length + 1;
-      act += `<div class="card stack"><h2>Rotasi perawatan ${no}</h2><p class="small" style="margin:0">Jadwal: ${tgl(ri?.next)} · kegiatan ${ri?.kegiatan || '–'} + NPK 100 g/pohon (${fmt(G.needs(b.ha).npkRawat, 1)} kg) + sulam.</p><button class="btn block" id="vStart" ${isRole('bumdes', 'admin', 'suptend', 'spv') ? '' : 'disabled'}>Mulai perawatan</button></div>`;
+      act += `<div class="card stack"><h2>Rotasi perawatan ${no}</h2><p class="small" style="margin:0">Jadwal: ${tgl(ri?.next)} · kegiatan ${ri?.kegiatan || '–'} + NPK 100 g/pohon (${fmt(G.needs(b.ha).npkRawat, 1)} kg) + sulam.</p>${rotStart ? '<button class="btn block" id="vStart">Mulai perawatan</button>' : '<p class="note" style="margin:0">Rotasi dibuka oleh SPV atau Suptend. Pekerjaan dimulai setelah blok dibuka.</p>'}</div>`;
     }
     if (p && p.status === 'pelaksanaan') {
       if (p.tipe === 'cek1') {
@@ -410,7 +412,7 @@ function renderBlok(id) {
   act += ksBlokCard(p);
   if (b.layer === 'perawatan') act += paketCard(b, rotAktif(b));
   // blok dibuka keliru: batalkan penanaman / rotasi perawatan selama belum ada kegiatan
-  if (p && p.status === 'pelaksanaan' && ((p.tipe === 'cek1' && p.nomor === 1) || p.tipe === 'rotasi') && (isRole('admin', 'spv', 'suptend') || (p.tipe === 'rotasi' && isRole('bumdes'))))
+  if (p && p.status === 'pelaksanaan' && ((p.tipe === 'cek1' && p.nomor === 1) || p.tipe === 'rotasi') && isRole('admin', 'spv', 'suptend'))
     act += `<div class="card stack"><button class="btn ghost block" id="bBatal" style="color:var(--bad);border-color:var(--bad)">Batalkan ${p.tipe === 'rotasi' ? 'rotasi perawatan ' + p.nomor : 'penanaman'}</button><p class="note" style="margin:0">Untuk blok yang dibuka keliru. Bisa dibatalkan selama belum ada kegiatan: ${p.tipe === 'rotasi' ? 'material belum dikirim' : 'bibit dan material belum dikirim'}, belum ada tag, foto selesai, atau BA.</p></div>`;
   act += bayarCard(b);
   // analisa penyelesaian penanaman + tombol batal (SPV / Suptend / admin) selama belum diinspeksi
