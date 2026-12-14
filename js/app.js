@@ -638,7 +638,7 @@ async function laporTanam(b, p) {
       const miss = FL.filter((l, i) => !foto[i]); if (miss.length) return err('Foto belum lengkap: ' + miss.join(', ') + '.');
       const sb = box.querySelector('button[type=submit]'); sb.disabled = true;
       if (rawat) {
-        try { await upd('periode', { id: p.id }, { status: 'siap_inspeksi', vendor_selesai_at: new Date().toISOString(), pp: { foto, meta, diajukan_at: new Date().toISOString(), oleh: S.me.id } }); close(); toast('Perawatan dilaporkan selesai. Tugas inspeksi masuk ke GL.'); route(); }
+        try { await upd('periode', { id: p.id }, { status: 'siap_inspeksi', vendor_selesai_at: new Date().toISOString(), pp: { foto, meta, label: FL, diajukan_at: new Date().toISOString(), oleh: S.me.id } }); close(); toast('Perawatan dilaporkan selesai. Tugas inspeksi masuk ke GL.'); route(); }
         catch (x) { sb.disabled = false; err(x.message); }
         return;
       }
