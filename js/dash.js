@@ -55,7 +55,12 @@ function data(r, sees, own) {
   (S.kirim_mat || []).filter(k => k.status === 'diterima' && ok(k.blok_id)).forEach(k => { const sat = L.MAT[k.kel]?.sat; ev.push({ d: day(k.diterima_at), t: 'm_' + k.kel, v: (Number(k.n) - Number(k.sisa || 0)) * L.unitK(S.barang.find(x => x.nama === k.barang)?.satuan, sat) }); });
   // inspeksi
   S.sesi.filter(s => s.selesai_at && ok(s.blok_id)).forEach(s => ev.push({ d: day(s.selesai_at), t: 'sesi', v: Number(bl(s.blok_id).ha), jam: Math.max(0, (new Date(s.selesai_at) - new Date(s.mulai_at)) / 36e5) }));
-  (S.tag_event || []).filter(e => e.tipe === 'mati' || e.tipe === 'sulam').forEach(e => { const t = S.tag.find(x => x.id === e.tag_id); if (t && ok(t.blok_id)) ev.push({ d: day(e.at), t: e.tipe, v: 1 }); });
+  // tanaman mati dihitung bersama sesinya: hanya sesi yang sudah selesai, pada tanggal sesi selesai (sama seperti luas inspeksi)
+  const sesM = new Map(S.sesi.map(s => [s.id, s])); let matiJalan = 0;
+  (S.tag_event || []).filter(e => e.tipe === 'mati' || e.tipe === 'sulam').forEach(e => { const t = S.tag.find(x => x.id === e.tag_id); if (!t || !ok(t.blok_id)) return;
+    const s = e.sesi_id ? sesM.get(e.sesi_id) : null;
+    if (e.tipe === 'mati' && s) { if (s.selesai_at) ev.push({ d: day(s.selesai_at), t: 'mati', v: 1 }); else matiJalan++; return; }
+    ev.push({ d: day(e.at), t: e.tipe, v: 1 }); });
   const E = ev.filter(e => inR(e.d)), sum = t => E.filter(e => e.t === t).reduce((a, e) => a + e.v, 0);
   const bibit = sum('bibit'), haT = sum('haT'), perHa = G.STD.lubang, hariTanam = new Set(E.filter(e => e.t === 'bibit' && e.v > 0).map(e => e.d)).size;
   const ses = E.filter(e => e.t === 'sesi'), jam = ses.reduce((a, e) => a + e.jam, 0);
@@ -64,7 +69,7 @@ function data(r, sees, own) {
   const bs = S.blok.filter(b => b.layer === 'bastl' && sees(b)), bastlHa = bs.reduce((a, b) => a + Number(b.ha), 0);
   const allHa = Object.values(TH).reduce((a, h) => a + h.area, 0);
   return { bibit, haSetara: haT, hariTanam, tanamHa: sum('tanamHa'), rotHa: sum('rotHa'), rotN: E.filter(e => e.t === 'rotHa' && !e.man).length, manual: E.some(e => e.man), bulanN: Math.max(1, Number(r.b.slice(5, 7)) - (r.monthly ? 0 : Number(r.a.slice(5, 7)) - 1)), rencana: rencanaOf(r, PB), rencanaThn: PB.reduce((a, x) => a + Number(x.rencana || 0), 0), retHa: sum('retHa'),
-    kohe: sum('m_kohe'), npk: sum('m_npk'), lcc: sum('m_lcc'), sesiN: ses.length, sesiHa: ses.reduce((a, e) => a + e.v, 0), jam, mati: sum('mati'), sulam: sum('sulam'),
+    kohe: sum('m_kohe'), npk: sum('m_npk'), lcc: sum('m_lcc'), sesiN: ses.length, sesiHa: ses.reduce((a, e) => a + e.v, 0), jam, mati: sum('mati'), matiJalan, sulam: sum('sulam'),
     rotDur: rotDur.length ? rotDur.reduce((a, b) => a + b, 0) / rotDur.length : null, series, bastlHa, allSetara: allHa,
     perHa };
 }
@@ -99,7 +104,7 @@ export function dashHtml(sees, opts = {}) {
     <div class="tiles">
       ${tanam ? `<div class="tile"><span>Penanaman</span><b>${fmt(d.haSetara, 2)} Ha</b><span>${fmt(d.bibit)} bibit tertanam</span></div>` : ''}
       ${rawat ? `<div class="tile"><span>Perawatan (rotasi)</span><b>${fmt(d.rotHa, 2)} Ha</b><span>${d.rencana ? `rencana ${fmt(d.rencana, 2)} Ha · ${fmt(d.rotHa / d.rencana * 100)}%${d.rencanaThn && mode === 'ytd' ? `<br>setahun ${fmt(d.rencanaThn, 2)} Ha · ${fmt(d.rotHa / d.rencanaThn * 100)}%` : ''}` : `${d.rotN} blok selesai`}</span></div>` : ''}
-      <div class="tile"><span>Inspeksi</span><b>${fmt(d.sesiHa, 2)} Ha</b><span>${d.sesiN} sesi · ${fmt(d.mati)} mati ditemukan</span></div>
+      <div class="tile"><span>Inspeksi</span><b>${fmt(d.sesiHa, 2)} Ha</b><span>${d.sesiN} sesi · ${fmt(d.mati)} mati ditemukan</span>${d.matiJalan ? `<span class="small muted">+${fmt(d.matiJalan)} mati di sesi yang belum selesai</span>` : ''}</div>
       <div class="tile"><span>Penyulaman</span><b>${fmt(d.sulam)}</b><span>pohon disulam</span></div>
     </div>
     <div class="pngbox"><div class="row between"><b class="small">Grafik luasan · ${esc(r.lbl)}</b>${pngBtn('grafik-' + mode)}</div>${chart(d.series)}</div>
