@@ -48,9 +48,9 @@ function data(r, sees, own) {
   const yr = r.b.slice(0, 4), PB = own ? [] : (S.perawatan_bulanan || []).filter(x => String(x.tahun) === yr), manM = new Set(PB.filter(x => x.realisasi != null).map(x => Number(x.bulan)));
   const isMan = d => d && d.slice(0, 4) === yr && manM.has(Number(d.slice(5, 7)));
   PB.filter(x => Number(x.realisasi) > 0).forEach(x => ev.push({ d: `${yr}-${String(x.bulan).padStart(2, '0')}-15`, t: 'rotHa', v: Number(x.realisasi), man: true }));
-  S.periode.filter(p => p.vendor_selesai_at && ok(p.blok_id) && (!own || p.vendor === own) && !(p.tipe === 'rotasi' && isMan(day(p.vendor_selesai_at)))).forEach(p => ev.push({ d: day(p.vendor_selesai_at), t: p.tipe === 'cek1' ? 'tanamHa' : p.tipe === 'rotasi' ? 'rotHa' : 'retHa', v: Number(bl(p.blok_id).ha), p }));
+  S.periode.filter(p => p.vendor_selesai_at && ok(p.blok_id) && (!own || p.vendor === own) && !(p.tipe === 'rotasi' && isMan(day(p.vendor_selesai_at)))).forEach(p => ev.push({ d: day(p.vendor_selesai_at), t: p.tipe === 'cek1' ? 'tanamHa' : p.tipe === 'rotasi' ? 'rotHa' : 'retHa', v: Number(bl(p.blok_id).ha), p, blok: p.blok_id }));
   S.blok.filter(b => b.layer === 'perawatan' && b.tgl_rotasi_terakhir && sees(b) && !isMan(day(b.tgl_rotasi_terakhir))).forEach(b => { const d = day(b.tgl_rotasi_terakhir);
-    if (!S.periode.some(p => p.blok_id === b.id && p.tipe === 'rotasi' && p.vendor_selesai_at && Math.abs(diffD(day(p.vendor_selesai_at), d)) <= 31)) ev.push({ d, t: 'rotHa', v: Number(b.ha) }); });
+    if (!S.periode.some(p => p.blok_id === b.id && p.tipe === 'rotasi' && p.vendor_selesai_at && Math.abs(diffD(day(p.vendor_selesai_at), d)) <= 31)) ev.push({ d, t: 'rotHa', v: Number(b.ha), blok: b.id }); });
   // material terpakai = diterima − sisa kembali
   (S.kirim_mat || []).filter(k => k.status === 'diterima' && ok(k.blok_id)).forEach(k => { const sat = L.MAT[k.kel]?.sat; ev.push({ d: day(k.diterima_at), t: 'm_' + k.kel, v: (Number(k.n) - Number(k.sisa || 0)) * L.unitK(S.barang.find(x => x.nama === k.barang)?.satuan, sat) }); });
   // inspeksi
@@ -65,7 +65,9 @@ function data(r, sees, own) {
   const bibit = sum('bibit'), haT = sum('haT'), perHa = G.STD.lubang, hariTanam = new Set(E.filter(e => e.t === 'bibit' && e.v > 0).map(e => e.d)).size;
   const ses = E.filter(e => e.t === 'sesi'), jam = ses.reduce((a, e) => a + e.jam, 0);
   const rotDur = E.filter(e => e.t === 'rotHa' && e.p?.mulai_at).map(e => diffD(day(e.p.mulai_at), e.d));
-  const series = r.buckets.map(b => { const f = t => E.filter(e => e.t === t && r.key(e.d) === b.k).reduce((a, e) => a + e.v, 0); return { l: b.l, a: Math.max(0, f('haT')), b: f('rotHa'), r: r.monthly ? Number(PB.find(x => Number(x.bulan) === b.k)?.rencana || 0) : 0 }; });
+  // rincian per blok untuk keterangan saat kursor di atas batang grafik
+  const perBlok = (t, k) => { const m = new Map(); E.filter(e => e.t === t && r.key(e.d) === k).forEach(e => { const nm = e.blok ? G.blokName(bl(e.blok)) : 'Realisasi laporan Compre'; m.set(nm, (m.get(nm) || 0) + e.v); }); return [...m].filter(([, v]) => v > 0.0005).sort((a, b) => b[1] - a[1]); };
+  const series = r.buckets.map(b => { const f = t => E.filter(e => e.t === t && r.key(e.d) === b.k).reduce((a, e) => a + e.v, 0); return { l: b.l, a: Math.max(0, f('haT')), b: f('rotHa'), r: r.monthly ? Number(PB.find(x => Number(x.bulan) === b.k)?.rencana || 0) : 0, aB: perBlok('haT', b.k), bB: perBlok('rotHa', b.k) }; });
   const bs = S.blok.filter(b => b.layer === 'bastl' && sees(b)), bastlHa = bs.reduce((a, b) => a + Number(b.ha), 0);
   const allHa = Object.values(TH).reduce((a, h) => a + h.area, 0);
   return { bibit, haSetara: haT, hariTanam, tanamHa: sum('tanamHa'), rotHa: sum('rotHa'), rotN: E.filter(e => e.t === 'rotHa' && !e.man).length, manual: E.some(e => e.man), bulanN: Math.max(1, Number(r.b.slice(5, 7)) - (r.monthly ? 0 : Number(r.a.slice(5, 7)) - 1)), rencana: rencanaOf(r, PB), rencanaThn: PB.reduce((a, x) => a + Number(x.rencana || 0), 0), retHa: sum('retHa'),
@@ -75,6 +77,7 @@ function data(r, sees, own) {
 }
 
 export function chart(series) {
+  pasangTip();
   const W = 340, H = 160, pl = 38, pb = 22, pt = 16, max = Math.max(0.5, ...series.flatMap(s => [s.a, s.b, s.r || 0]));
   const nice = (() => { const p = Math.pow(10, Math.floor(Math.log10(max))), m = max / p; return (m <= 1 ? 1 : m <= 2 ? 2 : m <= 5 ? 5 : 10) * p; })();
   const n = series.length, gw = (W - pl - 4) / n, bw = Math.min(14, gw / 2.6), y = v => pt + (H - pt - pb) * (1 - v / nice);
@@ -82,14 +85,32 @@ export function chart(series) {
   return `<svg viewBox="0 0 ${W} ${H}" class="dchart" role="img" aria-label="Grafik luasan per periode">
     <text x="9" y="${pt + (H - pt - pb) / 2}" text-anchor="middle" transform="rotate(-90 9 ${pt + (H - pt - pb) / 2})" class="ax">Luas (Ha)</text>
     ${ticks.map(t => `<line x1="${pl}" x2="${W - 4}" y1="${y(t)}" y2="${y(t)}" stroke="var(--line)" stroke-width="1"/><text x="${pl - 4}" y="${y(t) + 3}" text-anchor="end">${fmt(t, t < 10 && t % 1 ? 1 : 0)}</text>`).join('')}
-    ${series.map((s, i) => { const cx = pl + gw * i + gw / 2; return `<g><title>${esc(s.l)}: penanaman ${fmt(s.a, 2)} Ha · perawatan ${fmt(s.b, 2)} Ha</title>
-      <rect x="${cx - bw - 1}" y="${y(s.a)}" width="${bw}" height="${Math.max(0, y(0) - y(s.a))}" rx="3" fill="var(--accent)"/>
-      <rect x="${cx + 1}" y="${y(s.b)}" width="${bw}" height="${Math.max(0, y(0) - y(s.b))}" rx="3" fill="var(--pb)"/>
+    ${series.map((s, i) => { const cx = pl + gw * i + gw / 2, hA = Math.max(0, y(0) - y(s.a)), hB = Math.max(0, y(0) - y(s.b));
+      const tip = (judul, v, xs) => esc(JSON.stringify({ j: `${s.l} · ${judul} ${fmt(v, 2)} Ha`, b: (xs || []).map(([n, x]) => [n, fmt(x, 2)]) }));
+      return `<g>
+      <rect x="${cx - bw - 1}" y="${y(s.a)}" width="${bw}" height="${hA}" rx="3" fill="var(--accent)"/>
+      <rect x="${cx + 1}" y="${y(s.b)}" width="${bw}" height="${hB}" rx="3" fill="var(--pb)"/>
+      ${s.a > 0.005 ? `<rect class="tiphit" data-tip="${tip('Penanaman', s.a, s.aB)}" x="${cx - bw - 2}" y="${Math.min(y(s.a), y(0) - 8) - 12}" width="${bw + 2}" height="${Math.max(hA, 8) + 12}" fill="transparent"/>` : ''}
+      ${s.b > 0.005 ? `<rect class="tiphit" data-tip="${tip('Perawatan', s.b, s.bB)}" x="${cx}" y="${Math.min(y(s.b), y(0) - 8) - 12}" width="${bw + 2}" height="${Math.max(hB, 8) + 12}" fill="transparent"/>` : ''}
       ${s.a > 0.005 ? `<text x="${cx - bw / 2 - 1}" y="${y(s.a) - 3}" text-anchor="middle" class="vl">${fmt(s.a, s.a < 10 ? 2 : 1)}</text>` : ''}
       ${s.b > 0.005 ? `<text x="${cx + bw / 2 + 1}" y="${y(s.b) - 3}" text-anchor="middle" class="vl">${fmt(s.b, s.b < 10 ? 2 : 1)}</text>` : ''}
       ${s.r ? `<line x1="${cx - 1}" x2="${cx + bw + 3}" y1="${y(s.r)}" y2="${y(s.r)}" stroke="var(--ink)" stroke-width="2" stroke-dasharray="3 2"/>` : ''}
       <text x="${cx}" y="${H - 6}" text-anchor="middle">${esc(s.l)}</text></g>`; }).join('')}
   </svg><div class="row small muted" style="gap:14px"><span><i class="dot" style="background:var(--accent)"></i>Penanaman (Ha setara)</span><span><i class="dot" style="background:var(--pb)"></i>Perawatan (Ha rotasi)</span>${series.some(s => s.r) ? '<span><i class="dot" style="background:none;border-top:2px dashed var(--ink);border-radius:0;height:0;width:12px"></i>Rencana</span>' : ''}</div>`;
+}
+
+// keterangan nama blok saat kursor / jari di atas batang grafik (satu pemasang untuk semua grafik)
+let tipOn = false;
+function pasangTip() {
+  if (tipOn || typeof document === 'undefined') return; tipOn = true;
+  const box = document.createElement('div'); box.className = 'ctip'; box.hidden = true; document.body.appendChild(box);
+  const tampil = (el, x, y) => { let d; try { d = JSON.parse(el.dataset.tip); } catch (e) { return; }
+    box.innerHTML = `<b>${esc(d.j)}</b>${d.b.length ? d.b.map(([n, v]) => `<div class="row between" style="gap:12px"><span>${esc(n)}</span><span>${v} Ha</span></div>`).join('') : '<div class="muted">Tanpa rincian blok</div>'}`;
+    box.hidden = false; const w = box.offsetWidth, h = box.offsetHeight;
+    box.style.left = Math.max(6, Math.min(innerWidth - w - 6, x + 12)) + 'px'; box.style.top = Math.max(6, y - h - 12 < 6 ? y + 16 : y - h - 12) + 'px'; };
+  document.addEventListener('mousemove', e => { const el = e.target.closest?.('.tiphit'); if (el) tampil(el, e.clientX, e.clientY); else box.hidden = true; });
+  document.addEventListener('click', e => { const el = e.target.closest?.('.tiphit'); if (el) tampil(el, e.clientX, e.clientY); else box.hidden = true; });
+  addEventListener('scroll', () => { box.hidden = true; }, { passive: true });
 }
 
 export const pngBtn = (name, lbl = 'PNG') => `<button type="button" class="pngbtn" data-png="${esc(name)}" aria-label="Unduh gambar PNG"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/></svg>${lbl}</button>`;
