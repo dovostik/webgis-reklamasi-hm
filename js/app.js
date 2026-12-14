@@ -409,6 +409,9 @@ function renderBlok(id) {
   }
   act += ksBlokCard(p);
   if (b.layer === 'perawatan') act += paketCard(b, rotAktif(b));
+  // blok dibuka keliru: batalkan penanaman / rotasi perawatan selama belum ada kegiatan
+  if (p && p.status === 'pelaksanaan' && ((p.tipe === 'cek1' && p.nomor === 1) || p.tipe === 'rotasi') && (isRole('admin', 'spv', 'suptend') || (p.tipe === 'rotasi' && isRole('bumdes'))))
+    act += `<div class="card stack"><button class="btn ghost block" id="bBatal" style="color:var(--bad);border-color:var(--bad)">Batalkan ${p.tipe === 'rotasi' ? 'rotasi perawatan ' + p.nomor : 'penanaman'}</button><p class="note" style="margin:0">Untuk blok yang dibuka keliru. Bisa dibatalkan selama belum ada kegiatan: ${p.tipe === 'rotasi' ? 'material belum dikirim' : 'bibit dan material belum dikirim'}, belum ada tag, foto selesai, atau BA.</p></div>`;
   act += bayarCard(b);
   // analisa penyelesaian penanaman + tombol batal (SPV / Suptend / admin) selama belum diinspeksi
   if (p && p.tipe === 'cek1' && ['pp_diajukan', 'siap_inspeksi'].includes(p.status) && isRole('admin', 'spv', 'suptend', 'owner')) {
@@ -492,6 +495,20 @@ function renderBlok(id) {
     toast(`${v} tersimpan. Permintaan ${fmt(n.pio + n.sis)} bibit dikirim ke nursery.`); route();
   });
   on('#vStart', async () => { const no = L.selesai(id, 'rotasi').length + 1; await ins('periode', { id: uid(), blok_id: id, tipe: 'rotasi', nomor: no, vendor: 'bumdes', status: 'pelaksanaan', mulai_at: new Date().toISOString() }); toast('Perawatan dimulai.'); route(); });
+  on('#bBatal', async () => {
+    const apa = p.tipe === 'rotasi' ? 'rotasi perawatan ' + p.nomor : 'penanaman';
+    const alasan = await new Promise(res => sheet(`<form class="stack" id="bbf"><h2>Batalkan ${apa}</h2><p class="small" style="margin:0">${esc(G.blokName(b))} kembali seperti sebelum dibuka${p.tipe === 'rotasi' ? '' : '; permintaan bibit ke nursery ikut dihapus'}. Pekerjaan tambahan dari paket rotasi ikut batal.</p><label class="f" for="bbA">Alasan pembatalan<input id="bbA" required placeholder="mis. salah pilih blok"></label><p class="err" id="bbE" hidden></p><div class="grid2"><button type="button" class="btn ghost" data-close>Kembali</button><button class="btn bad" type="submit">Batalkan</button></div></form>`, (box, close) => {
+      box.querySelector('#bbf').addEventListener('submit', e => { e.preventDefault(); const v = box.querySelector('#bbA').value.trim(); if (!v) return; close(); res(v); });
+      const iv = setInterval(() => { if (!document.getElementById('bbf')) { clearInterval(iv); res(null); } }, 400);
+    }));
+    if (!alasan) return;
+    try { await SB.rpc('batal_buka_blok', { p_periode: p.id, p_alasan: alasan }); }
+    catch (x) { return toast(x.net ? 'Membatalkan butuh sinyal.' : x.message, 6000); }
+    await loadAll().catch(() => {});
+    const ids = S.profiles.filter(x => x.aktif !== false && x.id !== S.me.id && ['spv', 'suptend', p.vendor, ...(p.tipe === 'rotasi' ? [] : ['nursery'])].includes(x.role)).map(x => x.id);
+    notify(ids, `${G.blokName(b)}: ${apa} dibatalkan`, `${S.me.nama}: ${alasan}`, '#blok/' + b.id).catch(() => {});
+    toast(`${apa[0].toUpperCase() + apa.slice(1)} di ${G.blokName(b)} dibatalkan.`, 3500); route();
+  });
   on('#vLapor', async () => laporTanam(b, p));
   on('#vTag', async () => { await vendorNewTag(b, p); route(); });
   on('#vDone', async () => { if (p.tipe === 'rotasi') return laporTanam(b, p); if (!(await confirmSheet(`Nyatakan ${p.tipe === 'retensi' ? 'retensi' : 'perawatan'} di ${esc(G.blokName(b))} selesai? GL akan menerima tugas inspeksi 7 hari setelah sulam terakhir.`))) return; await upd('periode', { id: p.id }, { status: 'siap_inspeksi' }); toast('Dilaporkan selesai. Tugas inspeksi masuk ke GL.'); route(); });
