@@ -1,5 +1,5 @@
 // Menu "Vendor & harga": master harga pekerjaan (riwayat per tanggal berlaku), data diri crew ExDAS/BUMDES, tagihan siap ditagih.
-import { S, ins, upd, $, $$, toast, sheet, confirmSheet, uid } from './core.js';
+import { S, ins, upd, del, $, $$, toast, sheet, confirmSheet, uid } from './core.js';
 import * as G from './logic.js';
 import { isRole, role } from './app.js';
 import { masterHarga, POLA_LBL, VENDOR_LBL, canBayar, semuaTagihan } from './bayar.js';
@@ -15,11 +15,11 @@ export function renderVendor(shell) {
     body = `<div class="card stack"><div class="row between"><h2>Master harga pekerjaan</h2>${adm ? '<button class="btn sm" id="hAdd">+ Harga</button>' : ''}</div><p class="note" style="margin:0">Harga baru cukup ditambah dengan tanggal berlaku baru; pekerjaan lama tetap memakai harga lamanya.</p>
       ${Object.values(by).map(rows => { rows.sort((a, b) => String(b.berlaku).localeCompare(String(a.berlaku))); const r = rows[0];
         return `<div class="sec"><div class="row between"><b>${esc(r.nama)}</b><span class="pill s-idle">${VENDOR_LBL[r.vendor] || 'Semua'}</span></div><p class="small" style="margin:2px 0 0"><b>Rp ${fmt(r.harga)}/${esc(r.satuan)}</b> · berlaku ${tgl(r.berlaku)} · ${esc(POLA_LBL[r.pola] || r.pola)}${r.ket ? '<br>' + esc(r.ket) : ''}</p>
-          ${rows.length > 1 ? `<p class="small muted" style="margin:2px 0 0">Riwayat: ${rows.slice(1).map(x => `Rp ${fmt(x.harga)} (${tgl(x.berlaku)})`).join(' · ')}</p>` : ''}${adm ? `<div class="row" style="gap:6px;margin-top:4px"><button class="btn ghost sm" data-hn="${esc(r.kode)}">Harga baru</button><button class="btn ghost sm" data-he="${esc(r.id)}">Ubah</button></div>` : ''}</div>`; }).join('')}</div>`;
+          ${rows.length > 1 ? `<p class="small muted" style="margin:2px 0 0">Riwayat: ${rows.slice(1).map(x => `Rp ${fmt(x.harga)} (${tgl(x.berlaku)})`).join(' · ')}</p>` : ''}${adm ? `<div class="row" style="gap:6px;margin-top:4px"><button class="btn ghost sm" data-hn="${esc(r.kode)}">Harga baru</button><button class="btn ghost sm" data-he="${esc(r.id)}">Ubah</button><button class="btn ghost sm" data-hd="${esc(r.kode)}" style="color:var(--bad)">Hapus</button></div>` : ''}</div>`; }).join('')}</div>`;
   } else if (TAB.startsWith('crew_')) {
     const v = TAB.slice(5), list = (S.crew_vendor || []).filter(c => c.vendor === v).sort((a, b) => (b.aktif !== false) - (a.aktif !== false) || String(a.nama).localeCompare(String(b.nama)));
     body = `<div class="card stack"><div class="row between"><h2>Crew ${VENDOR_LBL[v]} (${list.filter(c => c.aktif !== false).length} aktif)</h2><button class="btn sm" id="cAdd">+ Crew</button></div>
-      ${list.length ? `<div class="list">${list.map(c => `<a class="item" href="#" data-ce="${c.id}" style="${c.aktif === false ? 'opacity:.55' : ''}"><div class="grow"><b>${esc(c.nama)}</b><span>${esc(c.jabatan || 'Crew Reklamasi')}${c.no_hp ? ' · ' + esc(c.no_hp) : ''}${c.tgl_masuk ? ' · masuk ' + tgl(c.tgl_masuk) : ''}${c.aktif === false ? ' · tidak aktif' : ''}</span></div></a>`).join('')}</div>` : '<p class="small muted" style="margin:0">Belum ada data crew.</p>'}
+      ${list.length ? `<div class="list">${list.map(c => `<div class="item" data-ce="${c.id}" role="button" tabindex="0" style="${c.aktif === false ? 'opacity:.55' : ''}"><div class="grow"><b>${esc(c.nama)}</b><span>${esc(c.jabatan || 'Crew Reklamasi')}${c.no_hp ? ' · ' + esc(c.no_hp) : ''}${c.tgl_masuk ? ' · masuk ' + tgl(c.tgl_masuk) : ''}${c.aktif === false ? ' · tidak aktif' : ''}</span></div>${adm ? `<button class="btn ghost sm" data-cd="${c.id}" style="color:var(--bad);flex:none">Hapus</button>` : ''}</div>`).join('')}</div>` : '<p class="small muted" style="margin:0">Belum ada data crew.</p>'}
       <p class="note" style="margin:0">Crew aktif dipakai sebagai daftar pekerja di slip gaji ${VENDOR_LBL[v]}.</p></div>`;
   } else {
     const rows = semuaTagihan(x => x.siap && !x.tagih && x.nilai > 0), sum = v => rows.filter(r => r.x.vendor === v).reduce((a, r) => a + r.x.nilai, 0);
@@ -34,6 +34,19 @@ export function renderVendor(shell) {
   $$('[data-hn]').forEach(b => b.addEventListener('click', () => hargaSheet(null, b.dataset.hn, re)));
   $$('[data-he]').forEach(b => b.addEventListener('click', () => hargaSheet(masterHarga().find(r => r.id === b.dataset.he), null, re)));
   $('#cAdd')?.addEventListener('click', () => crewSheet(null, TAB.slice(5), re));
+  // hapus crew
+  $$('[data-cd]').forEach(b => b.addEventListener('click', async e => { e.stopPropagation(); const c = (S.crew_vendor || []).find(x => x.id === b.dataset.cd); if (!c) return;
+    if (!(await confirmSheet(`Hapus crew <b>${esc(c.nama)}</b> secara permanen? Bila hanya tidak ikut lagi, cukup matikan "Aktif" di data crew supaya riwayatnya tetap ada.`, 'Hapus', true))) return;
+    try { await del('crew_vendor', { id: c.id }); toast(`${c.nama} dihapus.`); re(); } catch (x) { toast(x.net ? 'Menghapus butuh sinyal.' : x.message, 5000); } }));
+  // hapus jenis pekerjaan beserta seluruh riwayat harganya
+  const INTI = ['exdas_tanam', 'pengajiran', 'bumdes_rotasi', 'penyemprotan', 'penyiangan'];
+  $$('[data-hd]').forEach(b => b.addEventListener('click', async () => { const kode = b.dataset.hd, rows = masterHarga().filter(r => r.kode === kode), nama = rows[0]?.nama || kode;
+    if (INTI.includes(kode)) return toast(`${nama} dipakai langsung oleh aplikasi (termin, paket rotasi, pengajiran, paket pekerjaan) dan tidak bisa dihapus. Ubah harganya saja.`, 6000);
+    const n = (S.pekerjaan_khusus || []).filter(x => x.kode === kode && !x.batal).length;
+    if (n) return toast(`${nama} masih dipakai di ${n} pekerjaan khusus. Batalkan pekerjaannya dulu.`, 6000);
+    if (!(await confirmSheet(`Hapus pekerjaan <b>${esc(nama)}</b> beserta ${rows.length} baris harganya dari Master harga?`, 'Hapus', true))) return;
+    try { await upd('setting', { k: 'master_harga' }, { v: masterHarga().filter(r => r.kode !== kode) }, { offline: false }); toast(`${nama} dihapus dari Master harga.`); re(); } catch (x) { toast(x.net ? 'Butuh sinyal.' : x.message, 5000); } }));
+  $$('[data-ce]').forEach(a => a.addEventListener('keydown', e => { if (e.key === 'Enter') a.click(); }));
   $$('[data-ce]').forEach(a => a.addEventListener('click', e => { e.preventDefault(); crewSheet((S.crew_vendor || []).find(c => c.id === a.dataset.ce), TAB.slice(5), re); }));
   $$('[data-sv]').forEach(b => b.addEventListener('click', async () => { const { slipSheet } = await import('./upah.js'); slipSheet({ vendor: b.dataset.sv }, re); }));
 }

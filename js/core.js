@@ -91,6 +91,12 @@ export async function ins(t, rows, opts = {}) {
     throw e;
   }
 }
+// hapus baris (butuh sinyal); RLS yang menolak mengembalikan 0 baris
+export async function del(t, match) {
+  if (viewing()) throw roErr();
+  const out = await SB.del(t, match); if (!out || !out.length) throw new Error('Data tidak terhapus (tidak ditemukan atau tidak berhak).');
+  applyLocal('delete', t, null, match); return out;
+}
 export async function upd(t, match, patch, opts = {}) {
   if (viewing()) throw roErr();
   try { const out = await SB.update(t, match, patch); applyLocal('update', t, out, match, patch); return out; }

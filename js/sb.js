@@ -93,6 +93,7 @@ const real = {
   async ensure() { if (!session) return null; if (session.expires_at && session.expires_at * 1000 < Date.now() + 60000) await refresh(); return session?.user || null; },
   select(table, q = {}) { return req('/rest/v1/' + table + qs({ select: '*', ...q }), { headers: hdr() }); },
   insert(table, rows) { return req('/rest/v1/' + table, { method: 'POST', headers: hdr({ 'Content-Type': 'application/json', Prefer: 'return=representation' }), body: JSON.stringify(rows) }); },
+  del(table, match) { return req('/rest/v1/' + table + qs(match), { method: 'DELETE', headers: hdr({ Prefer: 'return=representation' }) }); },
   update(table, match, patch) { return req('/rest/v1/' + table + qs(match), { method: 'PATCH', headers: hdr({ 'Content-Type': 'application/json', Prefer: 'return=representation' }), body: JSON.stringify(patch) }); },
   rpc(fn, args) { return req('/rest/v1/rpc/' + fn, { method: 'POST', headers: hdr({ 'Content-Type': 'application/json' }), body: JSON.stringify(args || {}) }); },
   async upload(bucket, path, blob) {
@@ -154,6 +155,7 @@ function makeMock() {
       }
       persist(); return out;
     },
+    async del(t, q) { const out = tbl(t).filter(r => match(r, q)); db[t] = tbl(t).filter(r => !match(r, q)); persist(); return out; },
     async update(t, q, patch) {
       const out = [];
       tbl(t).forEach((r, i) => { if (match(r, q)) { const n = { ...r, ...patch }; stampUpd(t, r, n); db[t][i] = n; out.push({ ...n }); } });
