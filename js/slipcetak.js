@@ -46,3 +46,38 @@ export async function unduhSlipPdf(list, namaFile) {
     pdf.save(namaFile.replace(/[\\/:*?"<>|]+/g, '-') + '.pdf');
   } finally { box.remove(); st.remove(); }
 }
+
+// ---------- Berita Acara pembayaran (A4, tiap closing termin / pekerjaan) ----------
+const BA_CSS = `#bacetak{position:fixed;left:-10000px;top:0;z-index:-1}
+#bacetak .ba{background:#fff;color:#000;font-family:Calibri,Carlito,"Segoe UI",Arial,sans-serif;width:200mm;padding:8mm 10mm 10mm;font-size:12.5pt;line-height:1.45}
+#bacetak .kop{text-align:center;margin-bottom:5mm}#bacetak .kop img{height:13mm}
+#bacetak .jd{text-align:center;font-weight:700;text-decoration:underline;margin:0 0 6mm}
+#bacetak .b{font-weight:700}#bacetak p{margin:0 0 4mm}
+#bacetak table{border-collapse:collapse;margin-bottom:12mm;width:100%;table-layout:fixed}#bacetak td{padding:1mm 3mm 1mm 0;vertical-align:top;border:0;background:none;font-size:12.5pt;color:#000}
+#bacetak td:first-child{width:42mm;font-weight:700}#bacetak td{word-wrap:break-word;white-space:normal!important}#bacetak .ba{box-sizing:border-box}
+#bacetak .ttd{display:flex;justify-content:space-between;text-align:center;margin-top:2mm}#bacetak .ttd>div{width:31%}
+#bacetak .ruang{height:22mm}#bacetak .nm{font-weight:700;text-decoration:underline}#bacetak .jb{font-size:10pt}`;
+// d: { perihal, jumlah, untuk, tempatTanggal, ttd: [[label, nama, jabatan] ×3] }
+export async function unduhBaPdf(list, namaFile) {
+  await Promise.all([muat('lib/html2canvas.min.js'), muat('lib/jspdf.umd.min.js')]);
+  const { jsPDF } = window.jspdf;
+  const st = document.createElement('style'); st.textContent = BA_CSS; const box = document.createElement('div'); box.id = 'bacetak';
+  box.innerHTML = list.map(d => `<section class="ba"><div class="kop"><img src="img/logo.svg" alt=""></div><div class="jd">BERITA ACARA</div>
+    <p class="b">${esc(d.perihal)}</p>
+    <table><tr><td>Uang sejumlah</td><td class="b">: Rp. ${angka(d.jumlah)},-</td></tr><tr><td>Untuk pembayaran</td><td class="b">: ${esc(d.untuk)}</td></tr></table>
+    <p class="b" style="margin-bottom:2mm">${esc(d.tempatTanggal)}</p>
+    <div class="ttd">${d.ttd.map(([l, n, j]) => `<div><div>${esc(l) || '&nbsp;'}</div><div class="ruang"></div><div class="nm">${esc(n || '........................')}</div><div class="jb">${esc(j)}</div></div>`).join('')}</div></section>`).join('');
+  document.head.appendChild(st); document.body.appendChild(box);
+  try {
+    if (document.fonts?.ready) await document.fonts.ready;
+    await Promise.all([...box.querySelectorAll('img')].map(i => i.complete ? 0 : new Promise(r => { i.onload = i.onerror = r; })));
+    const pdf = new jsPDF({ unit: 'mm', format: 'a4', orientation: 'portrait', compress: true });
+    const hal = [...box.querySelectorAll('.ba')];
+    for (let i = 0; i < hal.length; i++) {
+      const kanvas = await window.html2canvas(hal[i], { scale: 3, backgroundColor: '#ffffff', logging: false });
+      if (i > 0) pdf.addPage('a4', 'portrait');
+      const w = 200, h = kanvas.height * w / kanvas.width; pdf.addImage(kanvas.toDataURL('image/jpeg', 0.92), 'JPEG', 5, 8, w, Math.min(h, 280));
+    }
+    pdf.save(namaFile.replace(/[\\/:*?"<>|]+/g, '-') + '.pdf');
+  } finally { box.remove(); st.remove(); }
+}
