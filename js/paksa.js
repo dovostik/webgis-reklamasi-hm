@@ -65,7 +65,7 @@ export function approveCard() {
   const w = izin().filter(z => z.status === 'menunggu').sort((a, b) => String(a.diminta_at).localeCompare(String(b.diminta_at))); if (!w.length) return '';
   return `<div class="card stack" style="border-left:4px solid var(--warn)"><div class="row between"><h2>Persetujuan bibit paksa</h2><span class="pill s-warn">${w.length}</span></div>
     ${w.map(z => row(z, `<div class="grid2" style="margin-top:6px"><button class="btn ghost sm" data-pk-no="${z.id}">Tolak</button><button class="btn sm" data-pk-ok="${z.id}">Setujui</button></div>`)).join('')}
-    <p class="note" style="margin:0">Cukup disetujui salah satu: SPV Reklamasi atau Reclamation Suptend. Bibit yang dipindah paksa ke BST tetap menunggu 1 minggu sebelum siap kirim, kecuali ada izin kirim paksa.</p></div>`;
+    <p class="note" style="margin:0">Cukup disetujui salah satu: SPV Reklamasi atau Reclamation Suptend. Bibit yang dipindah paksa ke BST tetap menunggu durasi BST sebelum siap kirim, kecuali ada izin kirim paksa.</p></div>`;
 }
 // untuk GL Nursery (halaman Nursery: pindah, halaman Kirim: kirim)
 export function nurseryCard(tipe) {
@@ -114,7 +114,7 @@ export function bindPaksa(rerender) {
     const z = get(b.dataset.pkRun); if (!z) return;
     const { activeOpname } = await import('./opname.js'); if (activeOpname()) return toast('Stock opname sedang berjalan. Pindah dan kirim bibit dikunci.', 4000);
     b.disabled = true;
-    try { const n = await run(z); toast(z.tipe === 'kirim' ? `${fmt(n)} ${jn(z.jenis)} dikirim ke ${G.blokName(S.blokMap[z.blok_id])}.` : `${fmt(n)} ${jn(z.jenis)} dipindah ke ${z.bedengan_tujuan}. Siap kirim 1 minggu lagi.`, 3500); rerender(); }
+    try { const n = await run(z); toast(z.tipe === 'kirim' ? `${fmt(n)} ${jn(z.jenis)} dikirim ke ${G.blokName(S.blokMap[z.blok_id])}.` : `${fmt(n)} ${jn(z.jenis)} dipindah ke ${z.bedengan_tujuan}. Siap kirim ${G.mg(G.durasiJenis(S.jenisMap[z.jenis]).bst)} lagi.`, 3500); rerender(); }
     catch (x) { b.disabled = false; toast(x.message, 4000); }
   }));
 }

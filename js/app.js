@@ -5,6 +5,7 @@ import { blokCard as ksBlokCard, bindKS } from './kirimselesai.js';
 import { blokCard as bayarCard, bindBlokCard as bindBayar } from './bayar.js';
 import { paketCard, bindPaket } from './paket.js';
 import { renderVendor } from './vendor.js';
+import { renderAturan } from './aturan.js';
 import { SB } from './sb.js';
 import { S, L, loadAll, derive, ins, upd, flush, pending, outboxGagal, kirimUlangGagal, netState, isOnline, notify, viewing, setViewAs, $, $$, toast, sheet, confirmSheet, uid, nm, newMap, locateControl, fileUrl, uploadOrQueue, pickPhoto, pickPhotoGeo, GPS } from './core.js';
 import { inBlok } from './exif.js';
@@ -35,9 +36,10 @@ const ICON = {
   tampung: '<rect x="3" y="8" width="18" height="12" rx="1"/><path d="M3 8l3-4h12l3 4M9 8v12M15 8v12"/>',
   gudang: '<path d="M3 9l9-5 9 5v11H3z"/><path d="M8 20v-6h8v6"/>',
   ba: '<path d="M6 3h9l4 4v14H6z"/><path d="M15 3v4h4M9 12h7M9 16h7"/>',
+  aturan: '<path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/>',
   lainnya: '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',
 };
-const LBL = { beranda: 'Beranda', peta: 'Peta', tugas: 'Tugas', scan: 'Scan tag', nursery: 'Nursery', kirim: 'Kirim', tampung: 'Penampungan', gudang: 'Gudang', ba: 'BA', lainnya: 'Lainnya', admin: 'Pengguna', cetak: 'Cetak tag', cetakpeta: 'Cetak peta', laporan: 'Laporan lengkap', akun: 'Akun saya', master: 'Master data', vendor: 'Vendor & harga' };
+const LBL = { beranda: 'Beranda', peta: 'Peta', tugas: 'Tugas', scan: 'Scan tag', nursery: 'Nursery', kirim: 'Kirim', tampung: 'Penampungan', gudang: 'Gudang', ba: 'BA', lainnya: 'Lainnya', admin: 'Pengguna', cetak: 'Cetak tag', cetakpeta: 'Cetak peta', laporan: 'Laporan lengkap', akun: 'Akun saya', master: 'Master data', vendor: 'Vendor & harga', aturan: 'Aturan' };
 const MENU = {
   admin: ['beranda', 'tugas', 'peta', 'kirim', 'lainnya'],
   spv: ['beranda', 'tugas', 'peta', 'nursery', 'lainnya'],
@@ -51,12 +53,12 @@ const MENU = {
   viewer: ['beranda', 'peta', 'nursery', 'ba', 'lainnya'],
 };
 const MORE = {
-  admin: ['nursery', 'tampung', 'gudang', 'ba', 'scan', 'admin', 'master', 'vendor', 'laporan', 'cetakpeta', 'cetak', 'akun'],
-  spv: ['kirim', 'tampung', 'gudang', 'ba', 'vendor', 'laporan', 'cetakpeta', 'cetak', 'akun'],
-  admrek: ['tugas', 'kirim', 'tampung', 'gudang', 'vendor', 'laporan', 'cetakpeta', 'cetak', 'akun'],
-  suptend: ['nursery', 'kirim', 'tampung', 'gudang', 'vendor', 'laporan', 'cetakpeta', 'cetak', 'akun'],
+  admin: ['nursery', 'tampung', 'gudang', 'ba', 'scan', 'admin', 'master', 'aturan', 'vendor', 'laporan', 'cetakpeta', 'cetak', 'akun'],
+  spv: ['kirim', 'tampung', 'gudang', 'ba', 'aturan', 'vendor', 'laporan', 'cetakpeta', 'cetak', 'akun'],
+  admrek: ['tugas', 'kirim', 'tampung', 'gudang', 'aturan', 'vendor', 'laporan', 'cetakpeta', 'cetak', 'akun'],
+  suptend: ['nursery', 'kirim', 'tampung', 'gudang', 'aturan', 'vendor', 'laporan', 'cetakpeta', 'cetak', 'akun'],
   owner: ['beranda', 'tampung', 'ba', 'gudang', 'laporan', 'cetakpeta', 'cetak', 'akun'],
-  nursery: ['beranda', 'ba', 'master', 'scan', 'akun'],
+  nursery: ['beranda', 'ba', 'master', 'aturan', 'scan', 'akun'],
   crew: ['kirim', 'tampung', 'akun'],
   exdas: ['beranda', 'tampung', 'ba', 'vendor', 'akun'], bumdes: ['beranda', 'tampung', 'ba', 'vendor', 'akun'],
   viewer: ['kirim', 'tampung', 'gudang', 'laporan', 'cetakpeta', 'akun'],
@@ -222,7 +224,7 @@ export function progresTanam(b) {
   const tf = Math.max(n.pio, R.f), ts = Math.max(n.sis, R.s), target = tf + ts, done = Math.min(f, tf) + Math.min(s, ts);
   return { pct: target ? Math.min(100, done / target * 100) : 0, f, s, tf, ts, tot: f + s, target, hari };
 }
-const rawatBar = pr => `<div class="row between small"><b>Progres perawatan</b><b>${fmt(pr.pct, 0)}%</b></div><div class="bar" style="margin:4px 0"><span style="width:${pr.pct}%;background:var(--pend,#4F86C6)"></span></div><p class="small muted" style="margin:0">${!(pr.parts || []).length ? 'Paket rotasi ini tanpa material; progres dari pekerjaan di lapangan.' : pr.parts.map(x => pr.selesai ? `Selesai · ${x.lbl} terpakai ${fmt(x.used, 1)} ${x.sat}` : `${x.lbl} terpakai ${fmt(x.used, 1)} dari ${fmt(x.need, 1)} ${x.sat} (${x.kel === 'npk' ? '100 g/pohon' : '4 L/Ha'})${x.hari ? ` · diterima hari ini ${fmt(x.hari, 1)} ${x.sat}, dihitung mulai besok` : ''}`).join('<br>')}</p>`;
+const rawatBar = pr => `<div class="row between small"><b>Progres perawatan</b><b>${fmt(pr.pct, 0)}%</b></div><div class="bar" style="margin:4px 0"><span style="width:${pr.pct}%;background:var(--pend,#4F86C6)"></span></div><p class="small muted" style="margin:0">${!(pr.parts || []).length ? 'Paket rotasi ini tanpa material; progres dari pekerjaan di lapangan.' : pr.parts.map(x => pr.selesai ? `Selesai · ${x.lbl} terpakai ${fmt(x.used, 1)} ${x.sat}` : `${x.lbl} terpakai ${fmt(x.used, 1)} dari ${fmt(x.need, 1)} ${x.sat} (${x.kel === 'npk' ? G.STD.npkRawatG + ' g/pohon' : G.STD.roundup + ' L/Ha'})${x.hari ? ` · diterima hari ini ${fmt(x.hari, 1)} ${x.sat}, dihitung mulai besok` : ''}`).join('<br>')}</p>`;
 const rotAktif = b => { const ps = L.periodes(b.id).filter(p => p.tipe === 'rotasi'); return ps.find(p => p.status === 'pelaksanaan') || null; };
 const progBar = pr => `<div class="row between small"><b>Progres penanaman</b><b>${fmt(pr.pct, 0)}%</b></div><div class="bar" style="margin:4px 0"><span style="width:${pr.pct}%;background:var(--tanam,#8E44AD)"></span></div><p class="small muted" style="margin:0">Tertanam ${fmt(pr.tot)} dari ${fmt(pr.target)} bibit · FG ${fmt(pr.f)}/${fmt(pr.tf)} · sisipan ${fmt(pr.s)}/${fmt(pr.ts)}${pr.hari ? `<br>Diterima hari ini ${fmt(pr.hari)} bibit: dihitung tertanam mulai besok.` : ''}</p>`;
 // kunci urut perawatan: tanggal rotasi terakhir (belum pernah = paling atas)
@@ -251,7 +253,7 @@ function renderBeranda() {
       ${own !== 'exdas' ? `<div class="tile"><span>Luas dalam perawatan</span><b>${fmt(sum(per), 2)} Ha</b><span>${per.length} blok</span></div>` : ''}
       ${own !== 'bumdes' ? `<div class="tile"><span>BASTL 2026</span><b>${fmt(sum(bs), 2)} Ha</b><span>${bs.length} petak</span></div>` : ''}
       <div class="tile"><span>Rata-rata keberhasilan</span><b>${avg == null ? '–' : fmt(avg, 1) + '%'}</b><span>${done.length} BA keberhasilan</span></div>
-      ${own ? '' : `<div class="tile"><span>Bibit siap kirim</span><b>${fmt(tr)}</b><span>≥ 1 minggu di BST</span></div>`}
+      ${own ? '' : `<div class="tile"><span>Bibit siap kirim</span><b>${fmt(tr)}</b><span>cukup umur di BST</span></div>`}
     </div>
     ${dashHtml(seesBlok, { tanam: own !== 'bumdes', rawat: own !== 'exdas', own, laporan: menuMore().includes('laporan') })}
     <div class="card stack"><h2>Perlu perhatian</h2>
@@ -365,7 +367,7 @@ function renderBlok(id) {
   if ((isRole('exdas') && b.layer === 'bastl') || (isRole('bumdes') && b.layer === 'perawatan') || isRole('admin') || rotStart) {
     if (!p && b.layer === 'perawatan') {
       const no = L.selesai(id, 'rotasi').length + 1;
-      act += `<div class="card stack"><h2>Rotasi perawatan ${no}</h2><p class="small" style="margin:0">Jadwal: ${tgl(ri?.next)} · kegiatan ${ri?.kegiatan || '–'} + NPK 100 g/pohon (${fmt(G.needs(b.ha).npkRawat, 1)} kg) + sulam.</p>${rotStart ? '<button class="btn block" id="vStart">Mulai perawatan</button>' : '<p class="note" style="margin:0">Rotasi dibuka oleh SPV atau Suptend. Pekerjaan dimulai setelah blok dibuka.</p>'}</div>`;
+      act += `<div class="card stack"><h2>Rotasi perawatan ${no}</h2><p class="small" style="margin:0">Jadwal: ${tgl(ri?.next)} · kegiatan ${ri?.kegiatan || '–'} + NPK ${G.STD.npkRawatG} g/pohon (${fmt(G.needs(b.ha).npkRawat, 1)} kg) + sulam.</p>${rotStart ? '<button class="btn block" id="vStart">Mulai perawatan</button>' : '<p class="note" style="margin:0">Rotasi dibuka oleh SPV atau Suptend. Pekerjaan dimulai setelah blok dibuka.</p>'}</div>`;
     }
     if (p && p.status === 'pelaksanaan') {
       if (p.tipe === 'cek1') {
@@ -387,7 +389,7 @@ function renderBlok(id) {
       }
     }
     if (p && p.status === 'ajukan_ba' && p.tipe === 'retensi') {
-      act += `<div class="card stack"><h2>Ajukan BA Keberhasilan Penilaian Retensi</h2><p class="small" style="margin:0">Hasil inspeksi retensi ${fmt(p.pct, 2)}% (≥ 90%) dan semua tag GL sudah disulam.</p><button class="btn block" id="vAjukan" ${isRole('exdas') || isRole('admin') ? '' : 'disabled'}>Ajukan BA KPR ke Suptend</button></div>`;
+      act += `<div class="card stack"><h2>Ajukan BA Keberhasilan Penilaian Retensi</h2><p class="small" style="margin:0">Hasil inspeksi retensi ${fmt(p.pct, 2)}% (≥ ${G.STD.ambang}%) dan semua tag GL sudah disulam.</p><button class="btn block" id="vAjukan" ${isRole('exdas') || isRole('admin') ? '' : 'disabled'}>Ajukan BA KPR ke Suptend</button></div>`;
     }
     if (p && p.status === 'sulam_gl' && p.hasil?.v3) {
       const og = L.openBlok(b.id);
@@ -406,7 +408,7 @@ function renderBlok(id) {
       const lk = L.lockInfo(p);
       act += `<div class="card stack"><h2>${p.status === 'verifikasi' ? 'Verifikasi tag GL' : 'Inspeksi ' + G.TIPE_LBL[p.tipe].toLowerCase()}</h2>${lk ? `<div class="alert warn">${esc(lk.why)}${lk.until ? ` Bisa dimulai ${tgl(lk.until)}.` : ''}</div>` : '<p class="small" style="margin:0">Sapu seluruh jalur. Jejak GPS direkam otomatis. Wajib 4 foto kegiatan.</p>'}<button class="btn block" id="gStart" ${lk ? 'disabled' : ''}>Mulai ${p.status === 'verifikasi' ? 'verifikasi' : 'inspeksi'}</button></div>`;
     }
-    if (p.status === 'ajukan_ba' && p.tipe === 'cek1') act += `<div class="card stack"><h2>Ajukan BA Keberhasilan Penilaian</h2><p class="small" style="margin:0">Hasil Cek 1 ${fmt(p.pct, 2)}% (≥ 90%) dan semua tag GL sudah disulam ExDAS. Lampiran: 4 foto inspeksi, peta jejak GPS, dan titik tag.</p><button class="btn block" id="gAjukan">Ajukan BA KP ke Suptend</button></div>`;
+    if (p.status === 'ajukan_ba' && p.tipe === 'cek1') act += `<div class="card stack"><h2>Ajukan BA Keberhasilan Penilaian</h2><p class="small" style="margin:0">Hasil Cek 1 ${fmt(p.pct, 2)}% (≥ ${G.STD.ambang}%) dan semua tag GL sudah disulam ExDAS. Lampiran: 4 foto inspeksi, peta jejak GPS, dan titik tag.</p><button class="btn block" id="gAjukan">Ajukan BA KP ke Suptend</button></div>`;
     if (p.status === 'inspeksi') { const s = S.sesi.find(x => x.periode_id === p.id && !x.selesai_at); act += `<div class="card stack"><h2>Sesi berjalan</h2><p class="small" style="margin:0">Oleh ${esc(nm(s?.oleh))} sejak ${tgl(s?.mulai_at)} ${jam(s?.mulai_at)}.</p><a class="btn block" href="#sesi/${s?.id}">Lanjutkan sesi</a></div>`; }
   }
   act += ksBlokCard(p);
@@ -423,7 +425,7 @@ function renderBlok(id) {
   if (p && p.tipe === 'cek1' && p.status === 'pelaksanaan' && p.pp?.batal?.length) { const h = p.pp.batal[p.pp.batal.length - 1];
     act += `<div class="alert warn">Penyelesaian penanaman sebelumnya <b>dibatalkan</b> oleh ${esc(nm(h.oleh))} ${tgl(h.at)}. Alasan: ${esc(h.alasan)}. Lanjutkan penanaman sesuai rencana, lalu ajukan BA Penyelesaian Pekerjaan lagi.</div>`; }
   if (p && p.status === 'pp_diajukan') {
-    act += `<div class="card stack"><h2>BA Penyelesaian Pekerjaan diajukan</h2><p class="small" style="margin:0">Dikirim ${tgl(p.pp?.diajukan_at)} ${jam(p.pp?.diajukan_at)}. Menunggu persetujuan Suptend. Setelah disetujui, GL owner menginspeksi penanaman 2 minggu kemudian.</p>${ppFotos(p)}${isRole('suptend') ? '<button class="btn block" id="aPP">Setujui BA Penyelesaian Pekerjaan</button>' : ''}</div>`;
+    act += `<div class="card stack"><h2>BA Penyelesaian Pekerjaan diajukan</h2><p class="small" style="margin:0">Dikirim ${tgl(p.pp?.diajukan_at)} ${jam(p.pp?.diajukan_at)}. Menunggu persetujuan Suptend. Setelah disetujui, GL owner menginspeksi penanaman ${G.mg(G.RULE.jedaCek1)} kemudian.</p>${ppFotos(p)}${isRole('suptend') ? '<button class="btn block" id="aPP">Setujui BA Penyelesaian Pekerjaan</button>' : ''}</div>`;
   }
   // alur Des 2026: tim inspeksi cek hasil sulam (satu tombol), lalu SPV menyetujui sebelum Suptend
   if (p && p.status === 'cek_sulam') {
@@ -436,7 +438,7 @@ function renderBlok(id) {
   }
   if (isRole('suptend') && p && p.status === 'menunggu_persetujuan') {
     const v2 = p.vendor === 'exdas' && (p.tipe === 'cek1' || p.hasil?.v2), rw = p.hasil?.rows?.[2];
-    act += `<div class="card stack"><h2>Persetujuan Suptend${v2 ? ' · ' + (p.tipe === 'cek1' ? 'BA Penilaian Penyelesaian Pekerjaan' : 'BA Penilaian Pekerjaan Retensi') : ''}</h2><p class="small" style="margin:0">${v2 ? `Tertanam ${fmt(rw?.r)} · mati <b>${fmt(rw?.m)}</b> (${fmt(rw?.r ? rw.m / rw.r * 100 : 0, 1)}%) · hidup ${fmt(p.pct, 2)}%. ${p.hasil?.v3 ? `Semua tanaman mati sudah disulam${p.hasil?.spv ? '; disetujui SPV ' + esc(nm(p.hasil.spv.id)) + ' ' + tgl(p.hasil.spv.at) : ''}. Setelah terbit, ${p.tipe === 'cek1' ? 'termin 1 (75%) siap ditagih dan inspeksi retensi 2 minggu lagi.' : 'termin 2 (25%) siap ditagih.'}` : p.tipe === 'cek1' ? 'Setelah terbit, termin 75% siap ditagih dan vendor menyulam semua tanaman mati.' : 'Vendor tetap menyulam tanaman mati; termin 25% setelah sulam selesai.'}` : `Hasil ${fmt(p.pct, 2)}% (≥ 90%). Semua tag GL sudah disulam vendor.`}${p.hasil?.diajukan ? ` Diajukan ${esc(nm(p.hasil.diajukan.id))} ${tgl(p.hasil.diajukan.at)}.` : ''}</p>${p.tipe === 'rotasi' && (p.pp?.foto || []).length ? `<p class="small" style="margin:0"><b>Foto kegiatan perawatan dari BUMDES</b> (masuk lampiran BA PP):</p>${ppFotos(p)}` : ''}<button class="btn block" id="aOk">Setujui dan terbitkan BA (tanda tangan elektronik)</button></div>`;
+    act += `<div class="card stack"><h2>Persetujuan Suptend${v2 ? ' · ' + (p.tipe === 'cek1' ? 'BA Penilaian Penyelesaian Pekerjaan' : 'BA Penilaian Pekerjaan Retensi') : ''}</h2><p class="small" style="margin:0">${v2 ? `Tertanam ${fmt(rw?.r)} · mati <b>${fmt(rw?.m)}</b> (${fmt(rw?.r ? rw.m / rw.r * 100 : 0, 1)}%) · hidup ${fmt(p.pct, 2)}%. ${p.hasil?.v3 ? `Semua tanaman mati sudah disulam${p.hasil?.spv ? '; disetujui SPV ' + esc(nm(p.hasil.spv.id)) + ' ' + tgl(p.hasil.spv.at) : ''}. Setelah terbit, ${p.tipe === 'cek1' ? `termin 1 (75%) siap ditagih dan inspeksi retensi ${G.mg(G.RULE.jedaRetensi)} lagi.` : 'termin 2 (25%) siap ditagih.'}` : p.tipe === 'cek1' ? 'Setelah terbit, termin 75% siap ditagih dan vendor menyulam semua tanaman mati.' : 'Vendor tetap menyulam tanaman mati; termin 25% setelah sulam selesai.'}` : `Hasil ${fmt(p.pct, 2)}% (≥ ${G.STD.ambang}%). Semua tag GL sudah disulam vendor.`}${p.hasil?.diajukan ? ` Diajukan ${esc(nm(p.hasil.diajukan.id))} ${tgl(p.hasil.diajukan.at)}.` : ''}</p>${p.tipe === 'rotasi' && (p.pp?.foto || []).length ? `<p class="small" style="margin:0"><b>Foto kegiatan perawatan dari BUMDES</b> (masuk lampiran BA PP):</p>${ppFotos(p)}` : ''}<button class="btn block" id="aOk">Setujui dan terbitkan BA (tanda tangan elektronik)</button></div>`;
   }
   // --- admin input data lama perawatan ---
   if ((isRole('admin') || isRole('spv')) && b.layer === 'perawatan') {
@@ -446,7 +448,7 @@ function renderBlok(id) {
   const info = `<dl class="kv"><dt>Luas</dt><dd>${fmt(b.ha, 2)} Ha</dd>${bagH}${b.kode_bastl ? `<dt>Kode BASTL</dt><dd class="mono">${esc(b.kode_bastl)}</dd>` : ''}${b.no_bastl ? `<dt>No. BASTL</dt><dd>${esc(b.no_bastl)}</dd>` : ''}
     ${ri ? `<dt>Tanggal tanam</dt><dd>${tgl(ri.tanam.tgl)}${ri.tanam.perkiraan ? ' *' : ''}</dd><dt>Umur</dt><dd>${fmt(ri.umur / 30.4)} bulan</dd><dt>Kegiatan</dt><dd>${ri.kegiatan}</dd><dt>Rotasi terakhir</dt><dd>${ri.last ? tgl(ri.last) : 'belum diisi'}</dd><dt>Rotasi berikutnya</dt><dd>${tgl(ri.next)}</dd>` : ''}</dl>${ri?.tanam.perkiraan ? '<p class="note">* Perkiraan dari bulan tanam di shapefile.</p>' : ''}`;
   const prT = progresTanam(b);
-  const need = b.layer === 'bastl' ? `${prT?.selesai ? `<div class="sec"><div class="row between small"><b>Penanaman selesai</b><b>100%</b></div><p class="small muted" style="margin:2px 0 0">Tertanam aktual ${fmt(prT.tot)} bibit · FG ${fmt(prT.f)} · sisipan ${fmt(prT.s)}</p></div>` : ''}<div class="sec"><h3>Kebutuhan penanaman</h3><dl class="kv"><dt>Ajir & lubang</dt><dd>${fmt(n.lubang)}</dd><dt>Pupuk kandang 1 kg/pohon</dt><dd>${fmt(n.pupuk)} kg · ${fmt(n.sakKohe)} sak</dd><dt>NPK 50 g/pohon</dt><dd>${fmt(n.npk, 1)} kg</dd><dt>FG / sisipan</dt><dd>${fmt(n.pio)} / ${fmt(n.sis)}</dd><dt>LCC 20 kg/Ha</dt><dd>${fmt(n.lcc)} kg</dd><dt>Perkiraan durasi</dt><dd>${n.hariKerja} hari</dd></dl></div>` : `<div class="sec"><h3>Kebutuhan per rotasi</h3><dl class="kv"><dt>Populasi</dt><dd>${fmt(G.STD.lubang * b.ha)} pohon</dd><dt>NPK 50 g/pohon</dt><dd>${fmt(G.STD.npk * b.ha, 1)} kg</dd></dl></div>`;
+  const need = b.layer === 'bastl' ? `${prT?.selesai ? `<div class="sec"><div class="row between small"><b>Penanaman selesai</b><b>100%</b></div><p class="small muted" style="margin:2px 0 0">Tertanam aktual ${fmt(prT.tot)} bibit · FG ${fmt(prT.f)} · sisipan ${fmt(prT.s)}</p></div>` : ''}<div class="sec"><h3>Kebutuhan penanaman</h3><dl class="kv"><dt>Ajir & lubang</dt><dd>${fmt(n.lubang)}</dd><dt>Pupuk kandang ${G.STD.koheKg} kg/pohon</dt><dd>${fmt(n.pupuk)} kg · ${fmt(n.sakKohe)} sak</dd><dt>NPK ${G.STD.npkG} g/pohon</dt><dd>${fmt(n.npk, 1)} kg</dd><dt>FG / sisipan</dt><dd>${fmt(n.pio)} / ${fmt(n.sis)}</dd><dt>LCC ${G.STD.lcc} kg/Ha</dt><dd>${fmt(n.lcc)} kg</dd><dt>Perkiraan durasi</dt><dd>${n.hariKerja} hari</dd></dl></div>` : `<div class="sec"><h3>Kebutuhan per rotasi</h3><dl class="kv"><dt>Populasi</dt><dd>${fmt(G.STD.lubang * b.ha)} pohon</dd><dt>NPK ${G.STD.npkG} g/pohon</dt><dd>${fmt(G.STD.npk * b.ha, 1)} kg</dd></dl></div>`;
   const prR = b.layer === 'perawatan' ? L.progresRawat(rotAktif(b)) : null, rawatHtml = prR ? `<div class="sec">${rawatBar(prR)}</div>` : '';
   const stokHtml = Object.keys(stok).length || dk.length ? `<div class="sec"><div class="row between"><h3>Bibit di lapangan</h3>${kembaliDue(id) != null && Object.keys(stok).length ? `<span class="pill ${kembaliDue(id) < 0 ? 's-bad' : 's-warn'}">${kembaliDue(id) < 0 ? 'Lewat ' + (-kembaliDue(id)) + ' hari' : 'Kembalikan ≤ ' + kembaliDue(id) + ' hari'}</span>` : ''}</div><div class="chips">${Object.entries(stok).map(([k, v]) => `<span class="chip">${esc(S.jenisMap[k]?.nama || k)} ${fmt(v)}</span>`).join('')}${dk.map(k => `<span class="chip">dikirim: ${esc(S.jenisMap[k.jenis]?.nama)} ${fmt(k.n)}</span>`).join('')}</div>${Object.keys(stok).length && isRole('admin', 'owner', 'exdas', 'bumdes') ? '<button class="btn ghost block" id="kbBtn">Kembalikan ke nursery (sisa / afkir)</button>' : ''}</div>` : '';
   const mats = (S.kirim_mat || []).filter(k => k.blok_id === id);
@@ -513,13 +515,13 @@ function renderBlok(id) {
   });
   on('#vLapor', async () => laporTanam(b, p));
   on('#vTag', async () => { await vendorNewTag(b, p); route(); });
-  on('#vDone', async () => { if (p.tipe === 'rotasi') return laporTanam(b, p); if (!(await confirmSheet(`Nyatakan ${p.tipe === 'retensi' ? 'retensi' : 'perawatan'} di ${esc(G.blokName(b))} selesai? GL akan menerima tugas inspeksi 7 hari setelah sulam terakhir.`))) return; await upd('periode', { id: p.id }, { status: 'siap_inspeksi' }); toast('Dilaporkan selesai. Tugas inspeksi masuk ke GL.'); route(); });
+  on('#vDone', async () => { if (p.tipe === 'rotasi') return laporTanam(b, p); if (!(await confirmSheet(`Nyatakan ${p.tipe === 'retensi' ? 'retensi' : 'perawatan'} di ${esc(G.blokName(b))} selesai? GL akan menerima tugas inspeksi ${G.RULE.umurSulam} hari setelah sulam terakhir.`))) return; await upd('periode', { id: p.id }, { status: 'siap_inspeksi' }); toast('Dilaporkan selesai. Tugas inspeksi masuk ke GL.'); route(); });
   const diajukan = () => ({ ...(p.hasil || {}), diajukan: { id: S.me.id, at: new Date().toISOString() } });
   on('#vSulamDone', async () => {
     if (p.hasil?.v3) { if (L.openBlok(b.id).length) return toast('Masih ada tanaman mati yang belum disulam.'); await upd('periode', { id: p.id }, { status: 'cek_sulam', hasil: { ...(p.hasil || {}), sulam_vendor: { id: S.me.id, at: new Date().toISOString() } } }); toast('Sulam dikonfirmasi. Tim inspeksi akan mengecek hasil sulam.', 3500); return route(); }
     if (p.hasil?.v2 && p.tipe === 'retensi') {
       if (p.hasil?.ba_id) { await upd('periode', { id: p.id }, { status: 'selesai' }); await upd('blok', { id: b.id }, { tgl_tanam: G.today(), layer: 'perawatan', asal_bastl: true }); toast('Sulam selesai. Termin 25% siap ditagih; blok diserahkan ke perawatan.', 3500); }
-      else { await upd('periode', { id: p.id }, { status: 'siap_inspeksi' }); toast('Sulam selesai. Inspeksi retensi ulang 2 minggu lagi.', 3500); }
+      else { await upd('periode', { id: p.id }, { status: 'siap_inspeksi' }); toast(`Sulam selesai. Inspeksi retensi ulang ${G.mg(G.RULE.jedaRetensi)} lagi.`, 3500); }
       return route();
     }
     const next = !p.hasil?.final ? 'verifikasi' : p.vendor === 'exdas' && p.tipe === 'cek1' ? 'ajukan_ba' : 'menunggu_persetujuan';
@@ -609,7 +611,7 @@ async function laporTanam(b, p) {
   sheet(`<form class="stack" id="lt"><h2>${rawat ? 'Perawatan rotasi ' + p.nomor + ' selesai' : 'BA Penyelesaian Pekerjaan'}</h2><p class="small" style="margin:0">${rawat ? `Lampirkan ${FL.length} foto kegiatan perawatan di blok ini.`+' Foto ini masuk ke lampiran BA Penyelesaian Pekerjaan perawatan.' : 'Isi jumlah bibit yang benar-benar tertanam per jenis. Sisa yang tidak tertanam dikembalikan lewat tombol Kembalikan ke nursery.'}</p>
     ${Object.entries(stok).map(([k, v]) => `<label class="f" for="lt-${k}">${esc(S.jenisMap[k]?.nama)} <small>diterima di lapangan ${fmt(v)}</small><input type="number" min="0" max="${v}" id="lt-${k}" value="${v}" inputmode="numeric"></label>`).join('')}
     <div class="sec"><h3>${FL.length} foto kegiatan <small class="muted">wajib, lokasi harus di dalam blok</small></h3>${prevN ? `<p class="small" style="margin:0 0 6px;color:var(--ok)">Foto dari pengajuan sebelumnya (yang dibatalkan) sudah dipasang. Tekan kotaknya bila ingin mengganti.</p>` : ''}<p class="note" style="margin:0">Paling mudah: tekan tiap kotak lalu pilih <b>Kamera</b> saat berada di dalam blok. Lokasi diambil dari GPS HP dan dicetak di foto. Foto dari <b>Galeri</b> juga bisa: bila lokasi di foto tidak terbaca, dipakai lokasi HP saat memilih, jadi pilih selagi masih di blok.</p><div class="grid2">${FL.map((l, i) => `<button type="button" class="btn ghost" data-pf="${i}" style="flex-direction:column;min-height:110px;padding:6px"><span id="pfi-${i}" class="small muted">+ foto</span><b class="small">${esc(l)}</b></button>`).join('')}</div></div>
-    <p class="note">${rawat ? 'Setelah dikirim, GL menerima tugas inspeksi 7 hari setelah sulam terakhir. BA Penyelesaian Pekerjaan dan BA Keberhasilan Penilaian terbit setelah hasil inspeksi disetujui.' : 'Peta blok dilampirkan otomatis. Setelah dikirim, Suptend menyetujui BA PP, lalu GL owner menginspeksi 2 minggu setelah disetujui.'}</p>
+    <p class="note">${rawat ? `Setelah dikirim, GL menerima tugas inspeksi ${G.RULE.umurSulam} hari setelah sulam terakhir. BA Penyelesaian Pekerjaan dan BA Keberhasilan Penilaian terbit setelah hasil inspeksi disetujui.` : `Peta blok dilampirkan otomatis. Setelah dikirim, Suptend menyetujui BA PP, lalu GL owner menginspeksi ${G.mg(G.RULE.jedaCek1)} setelah disetujui.`}</p>
     <p class="err" id="ltErr" hidden></p><div class="grid2"><button type="button" class="btn ghost" data-close>Batal</button><button class="btn" type="submit">${rawat ? 'Perawatan selesai' : 'Kirim BA PP'}</button></div></form>`, (box, close) => {
     const er = box.querySelector('#ltErr'), err = m => { er.textContent = m; er.hidden = false; };
     if (prev) (async () => {
@@ -847,7 +849,7 @@ export function route() {
     beranda: renderBeranda, tugas: renderTugas, peta: renderPeta, blok: () => renderBlok(decodeURIComponent(a)),
     sesi: () => renderSesi(a, shell), scan: () => openScan(shell), nursery: () => renderNursery(shell), opname: () => renderOpname(shell), kirim: () => renderKirim(shell),
     tampung: () => renderTampung(shell), gudang: () => renderGudang(shell), ba: () => a ? renderBA(a, shell) : renderBAList(shell),
-    lainnya: renderLainnya, vendor: () => renderVendor(shell), notif: renderNotif, akun: renderAkun, admin: renderAdmin, cetak: () => renderCetakTag(shell), cetakpeta: () => renderCetakPeta(shell), laporan: () => renderLaporan(shell, seesBlok), master: () => renderMaster(shell),
+    lainnya: renderLainnya, vendor: () => renderVendor(shell), notif: renderNotif, akun: renderAkun, admin: renderAdmin, cetak: () => renderCetakTag(shell), cetakpeta: () => renderCetakPeta(shell), laporan: () => renderLaporan(shell, seesBlok), master: () => renderMaster(shell), aturan: () => renderAturan(shell),
   }[key] || renderLainnya)();
 }
 window.addEventListener('hashchange', route);

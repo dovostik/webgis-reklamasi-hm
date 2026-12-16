@@ -4,7 +4,7 @@ import { S, L, ins, upd, toast, sheet, uid, pickPhoto, uploadOrQueue } from './c
 import * as G from './logic.js';
 import { isRole } from './app.js';
 const { esc, fmt, tgl } = G;
-export const AKLIM_HARI = 7;
+export const aklimHari = () => G.RULE.aklim;
 const jn = k => S.jenisMap[k]?.nama || k;
 const crewName = () => isRole('crew') ? `<label class="f" for="cn">Nama pencatat <small>akun bersama, isi nama Anda</small><input id="cn" required placeholder="Nama crew"></label>` : '';
 const getCrew = box => { const i = box.querySelector('#cn'); return i ? i.value.trim() : S.me.nama; };
@@ -28,7 +28,7 @@ export function beliCard() {
     ${ak.length ? `<h3 style="margin:0">Aklimatisasi (${ak.length})</h3>${ak.map(row).join('')}` : '<p class="muted small" style="margin:0">Tidak ada bibit beli dalam aklimatisasi.</p>'}
     ${ht.length ? `<h3 style="margin:8px 0 0">Hutang pemasok (wajib kirim ulang)</h3><dl class="kv">${ht.map(b => `<dt>${esc(b.pemasok)} · ${esc(jn(b.jenis))}</dt><dd>${fmt(hutang(b))} bibit</dd>`).join('')}</dl>` : ''}
     ${af.length ? `<p class="small" style="margin:0">Afkir beli dirawat: <b>${fmt(af.reduce((a, b) => a + afkirSisa(b), 0))}</b> bibit (lihat di bawah).</p>` : ''}
-    <p class="note">Bibit beli ditaruh di bedengan BST, belum masuk pembukuan selama ${AKLIM_HARI} hari aklimatisasi. Riwayatnya terpisah dari produksi bibit mandiri.</p></div>`;
+    <p class="note">Bibit beli ditaruh di bedengan BST, belum masuk pembukuan selama ${aklimHari()} hari aklimatisasi. Riwayatnya terpisah dari produksi bibit mandiri.</p></div>`;
 }
 export function afkirCard() {
   const af = (S.beli || []).filter(b => afkirSisa(b) > 0);
@@ -57,7 +57,7 @@ function terimaSheet(rerender) {
     <div class="grid2"><label class="f" for="tbJ">Jenis bibit<select id="tbJ">${S.jenisAktif.map(j => `<option value="${j.kode}">${esc(j.nama)}</option>`).join('')}</select></label><label class="f" for="tbN">Jumlah datang<input id="tbN" type="number" min="1" inputmode="numeric" required></label></div>
     <div class="stack" style="gap:6px"><span class="small"><b>Bedengan BST penerimaan</b> (boleh lebih dari satu)</span><div id="tbBeds"></div><button type="button" class="btn ghost sm" id="tbAdd">+ Bedengan lain</button></div>
     <button type="button" class="btn ghost block" id="tbF">Foto bukti (PO / surat jalan)</button><p class="note" id="tbFs">Belum ada bukti.</p>
-    ${crewName()}<p class="note">Aklimatisasi ${AKLIM_HARI} hari: bibit belum masuk stok siap kirim sampai dihitung pada ${tgl(G.addDays(G.today(), AKLIM_HARI))}.</p><p class="err" id="tbE" hidden></p>
+    ${crewName()}<p class="note">Aklimatisasi ${aklimHari()} hari: bibit belum masuk stok siap kirim sampai dihitung pada ${tgl(G.addDays(G.today(), aklimHari()))}.</p><p class="err" id="tbE" hidden></p>
     <div class="grid2"><button type="button" class="btn ghost" data-close>Batal</button><button class="btn" type="submit">Simpan</button></div></form>`, (box, close) => {
     const q = s => box.querySelector(s), er = q('#tbE'), err = m => { er.textContent = m; er.hidden = false; };
     let bukti = null, blob = null;
@@ -83,7 +83,7 @@ function terimaSheet(rerender) {
       for (const [k, v] of Object.entries(per)) if (v > room(k)) return err(`${k} hanya muat ${fmt(room(k))} lagi.`);
       if (!blob) return err('Lampirkan foto bukti PO / surat jalan.');
       await uploadOrQueue('scan', bukti, blob);
-      const id = uid(), sampai = G.addDays(G.today(), AKLIM_HARI);
+      const id = uid(), sampai = G.addDays(G.today(), aklimHari());
       await ins('beli', { id, tgl_datang: G.today(), pemasok: pem, no_dok: q('#tbD').value.trim() || null, bukti, jenis: jk, n_datang: n, pengganti_untuk: q('#tbG').value || null, aklim_sampai: sampai, created_by: S.me.id });
       for (const [bed, v] of Object.entries(per)) {
         const lid = uid();

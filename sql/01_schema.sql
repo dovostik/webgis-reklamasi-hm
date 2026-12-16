@@ -985,3 +985,9 @@ insert into public.setting (k, v) values
   ('bumdes_tanpa_paket', '{}')
 on conflict (k) do nothing;
 
+
+-- ===== Aturan fleksibel (menu Aturan): angka aturan disimpan di setting k='aturan'; durasi per jenis jadi isian khusus opsional =====
+insert into public.setting (k, v) values ('aturan', '{}'::jsonb) on conflict (k) do nothing;
+alter table public.jenis alter column durasi_sapih drop not null, alter column durasi_besar drop not null, alter column durasi_bst drop not null;
+alter table public.jenis alter column durasi_sapih drop default, alter column durasi_besar drop default, alter column durasi_bst drop default;
+update public.jenis set durasi_sapih = null, durasi_besar = null, durasi_bst = null where durasi_sapih = 56 and durasi_besar = 28 and durasi_bst = 7;

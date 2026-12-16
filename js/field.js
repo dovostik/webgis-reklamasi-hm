@@ -324,7 +324,7 @@ export function renderSesi(id, shell) {
     // alur Des 2026: BA menunggu sulam semua tanaman mati → tim inspeksi OK → SPV → Suptend → BA + termin
     const msgV2 = `Tanaman mati ${fmt(nDead)} dari ${fmt(tot)} tertanam · hidup ${fmt(pct, 2)}%. Vendor menyulam semua tanaman mati; setelah tim inspeksi menyatakan OK, SPV lalu Suptend menyetujui ${p.tipe === 'cek1' ? 'BA Penilaian Penyelesaian Pekerjaan (termin 1 · 75%)' : 'BA Penilaian Pekerjaan Retensi (termin 2 · 25%)'}.`;
     if (v2) { if (!(await confirmSheet(`Tutup sesi dengan ${fmt(nDead)} tanaman mati? ${msgV2}`, 'Tutup sesi'))) return; }
-    else  if (!(await confirmSheet(`Tutup sesi dengan ${dead.size} tanaman mati? Persen hidup ${fmt(pct, 2)}%. ${pct >= G.STD.ambang ? (p.vendor === 'exdas' ? (p.tipe === 'cek1' ? 'Vendor menyulam semua tag GL, lalu GL mengajukan BA Keberhasilan Penilaian.' : 'Vendor menyulam semua tag GL, lalu ExDAS mengajukan BA Keberhasilan Penilaian Retensi.') : 'Vendor wajib menyulam semua tag GL, lalu BA menunggu persetujuan Suptend.') : 'Di bawah 90%: vendor menyulam tag GL, lalu GL verifikasi ulang.'}`, 'Tutup sesi'))) return;
+    else  if (!(await confirmSheet(`Tutup sesi dengan ${dead.size} tanaman mati? Persen hidup ${fmt(pct, 2)}%. ${pct >= G.STD.ambang ? (p.vendor === 'exdas' ? (p.tipe === 'cek1' ? 'Vendor menyulam semua tag GL, lalu GL mengajukan BA Keberhasilan Penilaian.' : 'Vendor menyulam semua tag GL, lalu ExDAS mengajukan BA Keberhasilan Penilaian Retensi.') : 'Vendor wajib menyulam semua tag GL, lalu BA menunggu persetujuan Suptend.') : `Di bawah ${G.STD.ambang}%: vendor menyulam tag GL, lalu GL verifikasi ulang.'}`, 'Tutup sesi'))) return;
     try {
       await saveTrack({ selesai_at: new Date().toISOString() });
       const sesiList = S.sesi.filter(x => x.periode_id === p.id);
@@ -396,8 +396,8 @@ export function tagSheet(id, sesi = null, after = null) {
   let act = '';
   if (sesiOk) {
     const judged = S.tag_event.some(e => e.sesi_id === sesi.id && e.tag_id === id);
-    const young = t.status === 'disulam' && ageS != null && ageS < 7;
-    act = judged ? '<div class="alert">Tag ini sudah dinilai di sesi ini.</div>' : young ? `<div class="alert warn">Sulaman baru ${ageS} hari. Bisa dinilai mulai ${tgl(G.addDays(G.tglWIB(lastS.at), 7))}.</div>` :
+    const young = t.status === 'disulam' && ageS != null && ageS < G.RULE.umurSulam;
+    act = judged ? '<div class="alert">Tag ini sudah dinilai di sesi ini.</div>' : young ? `<div class="alert warn">Sulaman baru ${ageS} hari. Bisa dinilai mulai ${tgl(G.addDays(G.tglWIB(lastS.at), G.RULE.umurSulam))}.</div>` :
       `<div class="grid2"><button class="btn" id="tHidup" ${t.status === 'mati' ? 'disabled' : ''}>Hidup</button><button class="btn bad" id="tMati">Mati</button></div>${t.status === 'mati' ? '<p class="note">Tag ini masih berstatus mati (belum disulam), otomatis dihitung mati.</p>' : ''}`;
   } else if (vendorOk) {
     const opts = al.filter(j => stok[j.kode] > 0);
@@ -425,7 +425,7 @@ export function tagSheet(id, sesi = null, after = null) {
       if (!pos) { pos = await waitGPS(15, 'Cek posisi di titik tag'); if (!pos) return; }
       if (t.lat) { const d = dist({ lat: t.lat, lon: t.lon }, pos); const lim = 15 + (t.low_acc ? Number(t.acc || 0) : 0); if (d > lim) return toast(`Posisi Anda ${fmt(d)} m dari titik tag (batas ${fmt(lim)} m). Dekati ajir lalu scan lagi.`, 4500); }
       await ins('tag_event', { tag_id: id, periode_id: p.id, tipe: 'sulam', jenis: jk, lon: pos.lon, lat: pos.lat, acc: pos.acc, oleh: S.me.id, client_at: new Date().toISOString(), ...takeManual(id) });
-      await upd('tag', { id }, { status: 'disulam' }); toast(`${id} disulam ${S.jenisMap[jk]?.nama}. Bisa dinilai 7 hari lagi.`); done();
+      await upd('tag', { id }, { status: 'disulam' }); toast(`${id} disulam ${S.jenisMap[jk]?.nama}. Bisa dinilai ${G.RULE.umurSulam} hari lagi.`); done();
     }));
   });
 }

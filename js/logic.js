@@ -18,7 +18,33 @@ export function labelPt(geom) {
 }
 export const JALUR = j => j === 'pioneer' ? 'FG' : j === 'sisipan' ? 'Sisipan' : (j || '');
 export const STD = { lubang: 881, koheKg: 1, npkG: 50, pupuk: 881, npk: 44.05, npkRawatG: 100, npkRawat: 88.1, roundup: 4, pio: 625, sis: 256, lcc: 20, kohe: 25, sekam: 25, ambang: 90 };
-export const CAP_DEFAULT = 1300;
+export let CAP_DEFAULT = 1300;
+// ---------- aturan yang bisa diubah (menu Aturan; disimpan di setting k = 'aturan') ----------
+// Semua durasi dalam hari. Nilai di sini adalah standar awal; nilai dari server menimpa.
+export const RULE_DEF = {
+  durasi: { pionir: { sapih: 56, besar: 28, bst: 7 }, lokal: { sapih: 56, besar: 28, bst: 7 }, mpts: { sapih: 56, besar: 28, bst: 7 } },
+  aklim: 7, cap: 1300,
+  lubang: 881, pio: 625, sis: 256, koheKg: 1, kohe: 25, npkG: 50, lcc: 20,
+  npkRawatG: 100, roundup: 4,
+  ambang: 90, jedaCek1: 14, jedaRetensi: 14, umurSulam: 7,
+  rotasiBulan: 4, rotasiPertama: 3, rotasiWarn: 30, umurSiang: 365,
+};
+export const RULE = JSON.parse(JSON.stringify(RULE_DEF));
+export function applyRules(v) {
+  const src = v && typeof v === 'object' ? v : {}, def = JSON.parse(JSON.stringify(RULE_DEF));
+  const num = (x, d) => { const n = Number(x); return Number.isFinite(n) && n >= 0 ? n : d; };
+  Object.keys(def).forEach(k => { if (k === 'durasi') return; RULE[k] = num(src[k], def[k]); });
+  RULE.durasi = {}; Object.keys(def.durasi).forEach(g => { RULE.durasi[g] = {}; ['sapih', 'besar', 'bst'].forEach(t => { RULE.durasi[g][t] = num(src.durasi?.[g]?.[t], def.durasi[g][t]); }); });
+  Object.assign(STD, { lubang: RULE.lubang, pio: RULE.pio, sis: RULE.sis, koheKg: RULE.koheKg, kohe: RULE.kohe, npkG: RULE.npkG, lcc: RULE.lcc, npkRawatG: RULE.npkRawatG, roundup: RULE.roundup, ambang: RULE.ambang,
+    pupuk: RULE.lubang * RULE.koheKg, npk: Math.round(RULE.lubang * RULE.npkG / 10) / 100, npkRawat: Math.round(RULE.lubang * RULE.npkRawatG / 10) / 100 });
+  CAP_DEFAULT = RULE.cap;
+  ITEM_RAWAT.pupuk.takar = `${fmtN(RULE.npkRawatG)} g/pohon`; ITEM_RAWAT.semprot.takar = `${fmtN(RULE.roundup)} L/Ha`;
+}
+const fmtN = n => Number(n || 0).toLocaleString('id-ID', { maximumFractionDigits: 2 });
+// teks durasi: kelipatan 7 hari ditulis minggu
+export const mg = d => { d = Number(d) || 0; return d && d % 7 === 0 ? `${fmtN(d / 7)} minggu` : `${fmtN(d)} hari`; };
+// durasi tahap nursery per jenis: isian khusus di master jenis menang, selain itu ikut aturan kelompok
+export const durasiJenis = j => { const g = RULE.durasi[j?.kelompok] || RULE.durasi[j?.tipe === 'pionir' ? 'pionir' : 'lokal']; return { sapih: j?.durasi_sapih ?? g.sapih, besar: j?.durasi_besar ?? g.besar, bst: j?.durasi_bst ?? g.bst }; };
 export const KONDISI = [['pmk', 'PMK spreading'], ['tergenang', 'Tergenang'], ['berpasir', 'Berpasir'], ['ob', 'Tanah OB']];
 export const KONDLBL = Object.fromEntries(KONDISI);
 export const ROLE_LBL = { admin: 'Administrator', spv: 'SPV Reklamasi', admrek: 'Admin Reklamasi', suptend: 'Reclamation Suptend', owner: 'GL lapangan', nursery: 'GL Nursery', crew: 'Tenaga harian nursery', exdas: 'Vendor ExDAS', bumdes: 'Vendor BUMDES', viewer: 'Atasan (lihat saja)' };
@@ -122,19 +148,19 @@ export function makeLogic(S) {
     if (p.tipe === 'retensi' && p.hasil?.v2) {
       if (!['pelaksanaan', 'siap_inspeksi'].includes(p.status)) return { why: 'Status: ' + STATUS_LBL[p.status] + '.' };
       const ulang = S.sesi.some(s => s.periode_id === p.id && s.selesai_at), base = ulang ? (p.vendor_selesai_at || p.mulai_at) : p.mulai_at;
-      const until = addDays(tglWIB(base), 14); if (today() < until) return { why: ulang ? `Sulam hasil inspeksi retensi selesai ${tgl(base)}; inspeksi ulang 2 minggu setelahnya.` : `BA Penilaian Penyelesaian Pekerjaan terbit ${tgl(base)}; inspeksi retensi 2 minggu setelahnya.`, until };
+      const until = addDays(tglWIB(base), RULE.jedaRetensi); if (today() < until) return { why: ulang ? `Sulam hasil inspeksi retensi selesai ${tgl(base)}; inspeksi ulang ${mg(RULE.jedaRetensi)} setelahnya.` : `BA Penilaian Penyelesaian Pekerjaan terbit ${tgl(base)}; inspeksi retensi ${mg(RULE.jedaRetensi)} setelahnya.`, until };
       return null;
     }
     if (!['siap_inspeksi', 'verifikasi'].includes(p.status)) return { why: 'Status: ' + STATUS_LBL[p.status] + '.' };
     // penanaman (Cek 1): inspeksi GL 14 hari setelah BA Penyelesaian Pekerjaan disetujui
-    if (p.tipe === 'cek1') { const ok = p.pp?.approved_at || p.vendor_selesai_at; if (ok) { const until = addDays(tglWIB(ok), 14); if (today() < until) return { why: `BA Penyelesaian Pekerjaan disetujui ${tgl(ok)}; inspeksi penanaman dilakukan 2 minggu setelahnya.`, until }; } }
+    if (p.tipe === 'cek1') { const ok = p.pp?.approved_at || p.vendor_selesai_at; if (ok) { const until = addDays(tglWIB(ok), RULE.jedaCek1); if (today() < until) return { why: `BA Penyelesaian Pekerjaan disetujui ${tgl(ok)}; inspeksi penanaman dilakukan ${mg(RULE.jedaCek1)} setelahnya.`, until }; } }
     const base = [p.tipe === 'cek1' ? null : p.vendor_selesai_at, lastSulam(p.blok_id, p.created_at)].filter(Boolean).sort().pop();
-    if (base) { const until = addDays(tglWIB(base), 7); if (today() < until) return { why: `Bibit ${p.tipe === 'cek1' ? 'sulam' : 'tanam/sulam'} terakhir ${tgl(base)} belum berumur 7 hari.`, until }; }
+    if (base) { const until = addDays(tglWIB(base), RULE.umurSulam); if (today() < until) return { why: `Bibit ${p.tipe === 'cek1' ? 'sulam' : 'tanam/sulam'} terakhir ${tgl(base)} belum berumur ${RULE.umurSulam} hari.`, until }; }
     return null;
   }
   function retensiInfo(p) {
     if (!p || p.tipe !== 'retensi') return null;
-    if (p.hasil?.v2) { const until = addDays(tglWIB(p.mulai_at), 14); return { until, left: diffDays(until, today()), v2: true }; } // alur baru: inspeksi retensi 2 minggu setelah BA Penilaian Penyelesaian Pekerjaan
+    if (p.hasil?.v2) { const until = addDays(tglWIB(p.mulai_at), RULE.jedaRetensi); return { until, left: diffDays(until, today()), v2: true }; } // alur baru: inspeksi retensi 2 minggu setelah BA Penilaian Penyelesaian Pekerjaan
     const c1 = selesai(p.blok_id, 'cek1').pop(); if (!c1) return null;
     const until = addMonths(tglWIB(c1.approved_at), 3); // retensi dimulai 3 bulan setelah BA KP
     return { until, left: diffDays(until, today()) };
@@ -146,14 +172,14 @@ export function makeLogic(S) {
     const ap = selesai(b.id, 'rotasi').map(p => tglWIB(p.approved_at));
     const last = [b.tgl_rotasi_terakhir, ...ap].filter(Boolean).sort().pop() || null;
     let next, perk = false;
-    if (last) next = addMonths(last, 4);
-    else if (b.asal_bastl && !tanam.perkiraan) next = addMonths(tanam.tgl, 3); // eks BASTL: rotasi 1 tepat 3 bulan setelah BA retensi
-    else { perk = true; next = addMonths(tanam.tgl, 3); while (next < today()) next = addMonths(next, 4); }
+    if (last) next = addMonths(last, RULE.rotasiBulan);
+    else if (b.asal_bastl && !tanam.perkiraan) next = addMonths(tanam.tgl, RULE.rotasiPertama); // eks BASTL: rotasi 1 tepat 3 bulan setelah BA retensi
+    else { perk = true; next = addMonths(tanam.tgl, RULE.rotasiPertama); while (next < today()) next = addMonths(next, RULE.rotasiBulan); }
     const umur = diffDays(today(), tanam.tgl);
     const dleft = diffDays(next, today());
-    let st = !perk && dleft < 0 ? ['bad', 'Lewat jadwal'] : dleft <= 30 ? ['warn', 'Rotasi ≤ 30 hari'] : ['ok', 'Terjadwal'];
+    let st = !perk && dleft < 0 ? ['bad', 'Lewat jadwal'] : dleft <= RULE.rotasiWarn ? ['warn', `Rotasi ≤ ${RULE.rotasiWarn} hari`] : ['ok', 'Terjadwal'];
     if (perk && st[0] !== 'warn') st = ['pend', 'Terjadwal (perkiraan)'];
-    return { tanam, last, next, perk, umur, dleft, kegiatan: umur >= 365 ? 'Penyiangan' : 'Pendangiran', status: { k: st[0], t: st[1] } };
+    return { tanam, last, next, perk, umur, dleft, kegiatan: umur >= RULE.umurSiang ? 'Penyiangan' : 'Pendangiran', status: { k: st[0], t: st[1] } };
   }
   function blokStatus(b) {
     if (b.layer === 'berhasil') return { k: 'done', t: 'Berhasil penilaian' };
@@ -207,7 +233,7 @@ export function makeLogic(S) {
   const pinjamBST = () => S.bedengan.filter(b => b.status === 'aktif' && pinjamOf(b.kode)?.tahap === 'BST');
   function stage(l) {
     const b = bed(l.bedengan); const T = tahapOf(l.bedengan); const j = J()[l.jenis] || {}; const inBed = diffDays(today(), l.tgl_masuk);
-    const dS = j.durasi_sapih || 56, dB = j.durasi_besar || 28, dT = j.durasi_bst || 7;
+    const dd = durasiJenis(j), dS = dd.sapih, dB = dd.besar, dT = dd.bst;
     if (!b) return { tahap: '?', left: 0 };
     if (l.aklim_sampai) { const left = diffDays(l.aklim_sampai, today()); return { tahap: 'BST', left, due: false, ready: false, aklim: true, next: null }; }
     if (l.sumber === 'beli' && T !== 'Penyapihan' && T !== 'Pembesaran') return { tahap: 'BST', left: 0, due: false, ready: true, next: null };

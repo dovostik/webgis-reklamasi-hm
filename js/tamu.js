@@ -221,7 +221,7 @@ async function scanTag() {
   if (nilai.some(e => e.tag_id === id)) return toast('Tag ' + id + ' sudah dinilai di sesi ini.');
   if (t && !t._hp) {
     const umur = t.sulam_at ? G.diffDays(G.today(), G.tglWIB(t.sulam_at)) : null;
-    if (t.status === 'disulam' && umur != null && umur < 7) return toast(`Sulaman baru ${umur} hari. Bisa dinilai mulai ${tgl(G.addDays(G.tglWIB(t.sulam_at), 7))}.`, 4500);
+    if (t.status === 'disulam' && umur != null && umur < G.RULE.umurSulam) return toast(`Sulaman baru ${umur} hari. Bisa dinilai mulai ${tgl(G.addDays(G.tglWIB(t.sulam_at), G.RULE.umurSulam))}.`, 4500);
     return nilaiSheet(id, t);
   }
   if (st.paket) return tagBaru(id, verif); // data blok lengkap di HP: tag tak dikenal = tag baru

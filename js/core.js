@@ -1,6 +1,6 @@
 // Inti: state, pemuatan data, antrean offline, GPS, scanner QR, foto, util UI.
 import { SB } from './sb.js';
-import { makeLogic, esc, setSim } from './logic.js';
+import { makeLogic, esc, setSim, applyRules } from './logic.js';
 import { kvGet, kvSet, blobGet, blobSet, blobDel, SAT_URL, ORTHO, orthoUrl, SLOTS } from './offline.js';
 
 export const S = { me: null, ready: false };
@@ -47,6 +47,7 @@ const roErr = () => Object.assign(new Error('Mode "Lihat sebagai" hanya untuk me
 for (const k of ['insert', 'update', 'rpc', 'upload', 'remove']) { const f = SB[k]; if (typeof f === 'function') SB[k] = (...a) => viewing() ? Promise.reject(roErr()) : f.apply(SB, a); }
 export function derive() {
   setSim((S.setting || []).find(x => x.k === 'sim_days')?.v || 0);
+  applyRules((S.setting || []).find(x => x.k === 'aturan')?.v);
   S.jenisMap = Object.fromEntries(S.jenis.map(j => [j.kode, j]));
   S.jenisAktif = S.jenis.filter(j => j.aktif !== false);
   S.blokMap = Object.fromEntries(S.blok.map(b => [b.id, b]));
