@@ -1,5 +1,5 @@
 // Master data: barang habis pakai, alat pinjam, dan jenis bibit (tambah, ubah, pindah golongan, nonaktifkan).
-import { S, ins, upd, $, $$, toast, sheet, confirmSheet } from './core.js';
+import { S, ins, upd, del, $, $$, toast, sheet, confirmSheet } from './core.js';
 import * as G from './logic.js';
 import { isRole } from './app.js';
 const { esc, fmt } = G;
@@ -8,6 +8,20 @@ let tab = 'barang', q = '';
 const cats = list => [...new Set(list.map(x => x.kategori).filter(Boolean))].sort();
 const dl = (id, list) => `<datalist id="${id}">${list.map(c => `<option value="${esc(c)}">`).join('')}</datalist>`;
 const aktif = x => x.aktif !== false;
+const HAPUS = '<button type="button" class="btn ghost block" data-hapus style="color:var(--bad);border-color:var(--bad)">Hapus</button>';
+// hapus master: bila sudah punya riwayat transaksi, tawarkan nonaktif (riwayat stok / bibit tidak boleh hilang)
+async function hapusMaster({ nama, riwayat, t, match, close, after }) {
+  try {
+    if (riwayat.length) {
+      if (!(await confirmSheet(`<b>${esc(nama)}</b> tidak bisa dihapus karena sudah punya riwayat (${riwayat.join(', ')}). Nonaktifkan saja? Data tidak muncul lagi di pilihan, riwayat tetap tersimpan.`, 'Nonaktifkan'))) return;
+      await upd(t, match, { aktif: false }, { offline: false }); close(); toast(`${nama} dinonaktifkan.`); after(); return;
+    }
+    if (!(await confirmSheet(`Hapus <b>${esc(nama)}</b> secara permanen?`, 'Hapus', true))) return;
+    await del(t, match); close(); toast(`${nama} dihapus.`); after();
+  } catch (x) { toast(x.net ? 'Butuh sinyal.' : /foreign key|violates/i.test(x.message) ? `${nama} masih dipakai data lain. Nonaktifkan saja.` : x.message, 5000); }
+}
+const nRef = (arr, k, v) => (arr || []).filter(x => x[k] === v).length;
+const refTxt = pairs => pairs.filter(([n]) => n).map(([n, l]) => `${n} ${l}`);
 
 export function renderMaster(shell) {
   const admin = isRole('admin'), canItem = isRole('admin', 'nursery');
@@ -57,7 +71,7 @@ export function barangSheet(m, shell, opts = {}) {
     ${isNew ? '' : `<div class="sec" id="bKv" hidden><h3>Konversi stok ke satuan baru</h3><p class="small" style="margin:0" id="bKvT"></p><div class="grid2"><label class="f" for="bKf">1 <span class="bKa"></span> = berapa <span class="bKb"></span><input id="bKf" type="number" step="any" min="0" inputmode="decimal"></label><label class="f" for="bKs">Stok baru (<span class="bKb"></span>)<input id="bKs" type="number" step="any" min="0" inputmode="decimal"></label></div><p class="note" style="margin:0">Stok minimum ikut dikonversi. Perubahan satuan tercatat di riwayat gudang.</p></div>`}
     <div class="grid2"><label class="f" for="bM">Stok minimum<input id="bM" type="number" step="any" min="0" inputmode="decimal" value="${m?.minimum ?? ''}"></label>${isNew ? `<label class="f" for="bT">Stok awal <small>kosongkan bila belum dihitung</small><input id="bT" type="number" step="any" min="0" inputmode="decimal"></label>` : `<label class="f" for="bA">Status<select id="bA"><option value="1" ${aktif(m) ? 'selected' : ''}>Aktif</option><option value="0" ${aktif(m) ? '' : 'selected'}>Nonaktif</option></select></label>`}</div>
     ${dl('dlk', allCats())}
-    ${isNew ? '' : '<p class="note">Stok diubah lewat Gudang (masuk, keluar, opname), bukan di sini. Riwayat transaksi ikut nama baru bila nama diganti.</p><button type="button" class="btn ghost block" id="toAlat">Pindahkan ke Alat dipinjam</button>'}
+    ${isNew ? '' : '<p class="note">Stok diubah lewat Gudang (masuk, keluar, opname), bukan di sini. Riwayat transaksi ikut nama baru bila nama diganti.</p><button type="button" class="btn ghost block" id="toAlat">Pindahkan ke Alat dipinjam</button>' + HAPUS}
     <p class="err" id="bE" hidden></p><div class="grid2"><button type="button" class="btn ghost" data-close>Batal</button><button class="btn" type="submit">Simpan</button></div></form>`, (box, close) => {
     const v = id => box.querySelector(id)?.value.trim();
     const kv = box.querySelector('#bKv');
@@ -86,6 +100,8 @@ export function barangSheet(m, shell, opts = {}) {
         close(); toast(isNew ? `${nama} ditambahkan.` : 'Tersimpan.'); after(nama);
       } catch (x) { er.textContent = x.net ? 'Mengubah master data butuh sinyal.' : x.message; er.hidden = false; }
     });
+    box.querySelector('[data-hapus]')?.addEventListener('click', () => hapusMaster({ nama: m.nama, t: 'barang', match: { nama: m.nama }, close, after: () => after(),
+      riwayat: refTxt([[nRef(S.barang_tx, 'barang', m.nama), 'transaksi gudang'], [nRef(S.kirim_mat, 'barang', m.nama), 'pengiriman material']]) }));
     const ta = box.querySelector('#toAlat'); if (ta) ta.addEventListener('click', async () => {
       if (!(await confirmSheet(`Pindahkan "${esc(m.nama)}" menjadi alat yang dipinjam-kembalikan? Riwayat keluar-masuk lama tetap tersimpan.`, 'Pindahkan'))) return;
       try { await ins('alat', { nama: m.nama, kategori: m.kategori, satuan: m.satuan, stok: m.stok, aktif: true }, { offline: false }); await upd('barang', { nama: m.nama }, { aktif: false }, { offline: false }); close(); toast('Dipindah ke Alat dipinjam.'); tab = 'alat'; renderMaster(shell); }
@@ -101,7 +117,7 @@ function alatSheet(a, shell) {
     <div class="grid2"><label class="f" for="aJ">Jumlah<input id="aJ" type="number" min="0" inputmode="numeric" value="${a?.stok ?? ''}"></label>${isNew ? '<span></span>' : `<label class="f" for="aA">Status<select id="aA"><option value="1" ${aktif(a) ? 'selected' : ''}>Aktif</option><option value="0" ${aktif(a) ? '' : 'selected'}>Nonaktif</option></select></label>`}</div>
     <label class="f" for="aT">Keterangan<input id="aT" value="${esc(a?.ket || '')}" placeholder="mis. 1 rusak"></label>
     ${dl('dlk', allCats())}
-    ${isNew ? '' : '<button type="button" class="btn ghost block" id="toBarang">Pindahkan ke Habis pakai (sparepart)</button>'}
+    ${isNew ? '' : '<button type="button" class="btn ghost block" id="toBarang">Pindahkan ke Habis pakai (sparepart)</button>' + HAPUS}
     <p class="err" id="aE" hidden></p><div class="grid2"><button type="button" class="btn ghost" data-close>Batal</button><button class="btn" type="submit">Simpan</button></div></form>`, (box, close) => {
     const v = id => box.querySelector(id)?.value.trim();
     box.querySelector('#fa').addEventListener('submit', async e => {
@@ -113,6 +129,8 @@ function alatSheet(a, shell) {
         close(); toast('Tersimpan.'); renderMaster(shell);
       } catch (x) { er.textContent = x.net ? 'Mengubah master data butuh sinyal.' : x.message; er.hidden = false; }
     });
+    box.querySelector('[data-hapus]')?.addEventListener('click', () => hapusMaster({ nama: a.nama, t: 'alat', match: { id: a.id }, close, after: () => renderMaster(shell),
+      riwayat: refTxt([[nRef(S.pinjam, 'alat_id', a.id), 'peminjaman']]) }));
     const tb = box.querySelector('#toBarang'); if (tb) tb.addEventListener('click', async () => {
       if (S.pinjam.some(p => p.alat_id === a.id && !p.kembali_at)) return toast('Masih ada yang meminjam alat ini. Kembalikan dulu.');
       let nama = a.nama; if (S.barang.some(x => x.nama.toLowerCase() === nama.toLowerCase())) nama = `${a.nama} (${a.kategori || 'alat'})`;
@@ -135,8 +153,10 @@ function jenisSheet(j, shell) {
     <div class="sec"><h3>Cocok untuk kondisi titik</h3><p class="note" style="margin:0">PMK spreading selalu boleh.</p>${ck('jG', j?.tergenang, 'Tergenang')}${ck('jP', j?.berpasir, 'Berpasir')}${ck('jO', j?.ob, 'Tanah OB')}</div>
     <div class="grid3" style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px"><label class="f" for="d1">Sapih (hari)<input id="d1" type="number" min="1" value="${j?.durasi_sapih ?? 56}"></label><label class="f" for="d2">Pembesaran<input id="d2" type="number" min="0" value="${j?.durasi_besar ?? 28}"></label><label class="f" for="d3">BST<input id="d3" type="number" min="0" value="${j?.durasi_bst ?? 7}"></label></div>
     ${ck('jS', isNew ? true : j.tersedia, 'Tersedia di nursery')}${isNew ? '' : ck('jA', aktif(j), 'Aktif (muncul di pilihan)')}
-    <p class="err" id="jE" hidden></p><div class="grid2"><button type="button" class="btn ghost" data-close>Batal</button><button class="btn" type="submit">Simpan</button></div></form>`, (box, close) => {
+    ${isNew ? '' : HAPUS}<p class="err" id="jE" hidden></p><div class="grid2"><button type="button" class="btn ghost" data-close>Batal</button><button class="btn" type="submit">Simpan</button></div></form>`, (box, close) => {
     const v = id => box.querySelector(id)?.value.trim(), c = id => box.querySelector(id)?.checked;
+    box.querySelector('[data-hapus]')?.addEventListener('click', () => hapusMaster({ nama: j.nama, t: 'jenis', match: { kode: j.kode }, close, after: () => renderMaster(shell),
+      riwayat: refTxt([[nRef(S.lot, 'jenis', j.kode), 'lot bibit'], [nRef(S.kirim, 'jenis', j.kode), 'pengiriman bibit'], [nRef(S.tag_event, 'jenis', j.kode), 'catatan tag'], [nRef(S.beli, 'jenis', j.kode), 'pembelian'], [nRef(S.kembali, 'jenis', j.kode), 'bibit kembali'], [nRef(S.tampung_log, 'jenis', j.kode), 'catatan penampungan']]) }));
     box.querySelector('#fj').addEventListener('submit', async e => {
       e.preventDefault(); const er = box.querySelector('#jE');
       const row = { nama: v('#jN'), latin: v('#jL') || null, tipe: v('#jT'), tergenang: c('#jG'), berpasir: c('#jP'), ob: c('#jO'), durasi_sapih: +v('#d1'), durasi_besar: +v('#d2'), durasi_bst: +v('#d3'), tersedia: c('#jS') };
