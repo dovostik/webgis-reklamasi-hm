@@ -19,6 +19,13 @@ function defPeriode() { // 26 bulan lalu s.d 25 bulan ini, dibayar tanggal 28
 let XL = null;
 const loadXL = () => XL ? Promise.resolve(XL) : new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'lib/exceljs.min.js'; s.onload = () => res(XL = window.ExcelJS); s.onerror = () => rej(new Error('Pustaka Excel gagal dimuat. Butuh sinyal sekali.')); document.head.appendChild(s); });
 
+// luasan per orang dibulatkan 3 desimal; selisih pembulatan ditaruh di pekerja nomor 1, 2, ... (seperti di Excel HM)
+// supaya jumlah luasan = luas blok dan THP = luasan × upah tepat
+export function bagiLuas(ha, n) {
+  if (!n) return [];
+  const tot = Math.round(Number(ha) * 1000), base = Math.round(tot / n), diff = tot - base * n, step = Math.sign(diff);
+  return Array.from({ length: n }, (_, i) => (base + (i < Math.abs(diff) ? step : 0)) / 1000);
+}
 // slip gaji: pilih vendor, lalu tagihan siap (satu jenis pekerjaan per file), pekerja dari data crew vendor
 export function slipSheet(opt = {}, after) {
   const vendor = opt.vendor || 'exdas', preKeys = opt.keys || [];
@@ -96,11 +103,12 @@ async function buatExcel({ vendor, sel, orang, start, end, bayar, hrga }) {
   [0, 1, 2].forEach(k => { ws.getCell(rH + k, cT).numFmt = '0.00000'; }); ws.getCell(rH + 3, cT).numFmt = rp;
   ws.getCell(rH + 4, cT - 3).value = 'Total (Rp)'; ws.getCell(rH + 4, cT).value = total; ws.getCell(rH + 4, cT).numFmt = rp; ws.getCell(rH + 4, cT - 3).font = { size: 8, color: { argb: 'FF666666' } };
   for (let k = 0; k < 4; k++) ws.getCell(rH + k, cT - 3).font = { size: 8, color: { argb: 'FF666666' } };
-  const perHari = `$${kolom(cT)}$${rH + 2}`, upahC = `$${kolom(cT)}$${rH + 3}`;
+  const perHari = `$${kolom(cT)}$${rH + 2}`, upahC = `$${kolom(cT)}$${rH + 3}`, luasO = bagiLuas(ha, n);
+  ws.getCell(rH + 1, cT).value = luasO[n - 1] ?? 0; ws.getCell(rH + 2, cT).value = (luasO[n - 1] ?? 0) / D;
   orang.forEach((p, i) => { const r = R0 + i;
     ws.getCell(r, 1).value = i + 1; ws.getCell(r, 2).value = p.nama; ws.getCell(r, 3).value = p.jabatan || 'Crew Reklamasi';
     ws.getCell(r, 4).value = { formula: `SUM(${kolom(c0)}${r}:${kolom(cL)}${r})` }; ws.getCell(r, 4).numFmt = haF;
-    for (let c = c0; c <= cL; c++) { ws.getCell(r, c).value = { formula: perHari }; ws.getCell(r, c).numFmt = haF; }
+    for (let c = c0; c <= cL; c++) { ws.getCell(r, c).value = luasO[i] / D; ws.getCell(r, c).numFmt = haF; }
     ws.getCell(r, cT).value = { formula: `ROUND(D${r}*${upahC},0)` }; ws.getCell(r, cT).numFmt = '"Rp" #,##0';
   });
   ws.mergeCells(RJ, 1, RJ, 3); ws.getCell(RJ, 1).value = 'Jumlah'; ws.getCell(RJ, 1).alignment = { horizontal: 'center' };
@@ -149,11 +157,11 @@ async function slipPdf({ vendor, sel, orang, start, end, bayar }) {
   const tf = termin ? x0.paket : 0, satuan = x0.satuan || 'Ha', sama = new Set(sel.map(t => t.x.harga)).size === 1;
   const namaKerja = termin ? 'Penanaman' : (x0.pk?.nama || hargaRow(kode)?.nama || x0.judul).replace(/\s*\(.*\)\s*$/, '');
   const upah = termin ? (potong ? (ha * tf * 0.75 - potong) / ha : tf * persen / 100) : (sama ? Number(x0.harga) : (ha ? total / ha : 0));
-  const per = ha / n, blokTxt = sel.map(t => `${G.blokName(t.b)} ${fmt(t.x.ha, 2)} ${satuan}`).join(', ');
+  const luasO = bagiLuas(ha, n), blokTxt = sel.map(t => `${G.blokName(t.b)} ${fmt(t.x.ha, 2)} ${satuan}`).join(', ');
   const periodeTeks = `${tglPanjang(start)} s.d ${tglPanjang(end)}`, tempatTanggal = `Hajak, ${tglPanjang(bayar)}`;
-  const list = orang.map(p => ({ nama: p.nama, jabatan: p.jabatan || 'Crew Reklamasi', periodeTeks, tempatTanggal, thp: Math.round(per * upah),
+  const list = orang.map((p, i) => ({ nama: p.nama, jabatan: p.jabatan || 'Crew Reklamasi', periodeTeks, tempatTanggal, thp: Math.round(luasO[i] * upah),
     besaran: `Rp ${angka(upah)}/${satuan}`,
-    notes: [`${satuan === 'Ha' ? 'Luasan' : 'Volume'} <span class="jarak">${per.toFixed(3)}</span> ${esc(satuan)}`,
+    notes: [`${satuan === 'Ha' ? 'Luasan' : 'Volume'} <span class="jarak">${luasO[i].toFixed(3)}</span> ${esc(satuan)}`,
       `${esc(namaKerja)}${termin ? ` · termin ${x0.ke} (${persen}%)` : ''} → ${esc(blokTxt)}`] }));
   const tim = vendor === 'bumdes' ? 'BUMDES' : 'Ex Das';
   await unduhSlipPdf(list, `Slip gaji ${tim} - ${termin ? 'Termin ' + x0.ke : namaKerja} ${String(ha).replace('.', ',')} ${satuan} - ${tglPanjang(bayar)}`);
