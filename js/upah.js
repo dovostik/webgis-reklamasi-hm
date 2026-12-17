@@ -19,12 +19,12 @@ function defPeriode() { // 26 bulan lalu s.d 25 bulan ini, dibayar tanggal 28
 let XL = null;
 const loadXL = () => XL ? Promise.resolve(XL) : new Promise((res, rej) => { const s = document.createElement('script'); s.src = 'lib/exceljs.min.js'; s.onload = () => res(XL = window.ExcelJS); s.onerror = () => rej(new Error('Pustaka Excel gagal dimuat. Butuh sinyal sekali.')); document.head.appendChild(s); });
 
-// luasan per orang dibulatkan 3 desimal; selisih pembulatan ditaruh di pekerja nomor 1, 2, ... (seperti di Excel HM)
+// luasan per orang 3 desimal (dibulatkan ke bawah); sisa 0,001 Ha ditambahkan ke pekerja nomor 1, 2, ... (seperti di Excel HM)
 // supaya jumlah luasan = luas blok dan THP = luasan × upah tepat
 export function bagiLuas(ha, n) {
   if (!n) return [];
-  const tot = Math.round(Number(ha) * 1000), base = Math.round(tot / n), diff = tot - base * n, step = Math.sign(diff);
-  return Array.from({ length: n }, (_, i) => (base + (i < Math.abs(diff) ? step : 0)) / 1000);
+  const tot = Math.round(Number(ha) * 1000), base = Math.floor(tot / n), sisa = tot - base * n;
+  return Array.from({ length: n }, (_, i) => (base + (i < sisa ? 1 : 0)) / 1000);
 }
 // slip gaji: pilih vendor, lalu tagihan siap (satu jenis pekerjaan per file), pekerja dari data crew vendor
 export function slipSheet(opt = {}, after) {
