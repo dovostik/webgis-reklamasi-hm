@@ -96,15 +96,9 @@ async function buatExcel({ vendor, sel, orang, start, end, bayar, hrga }) {
   days.forEach((d, i) => { hd(5, c0 + i, d.getUTCDate()); hd(6, c0 + i, G.HARI[d.getUTCDay()].slice(0, 3)); });
   hd(6, cT, termin ? `Upah ${fmt(persen)}%` : namaKerja);
   // sel bantu: luas total, per orang, per hari
-  const rH = RJ + 2; ws.getCell(rH, cT - 3).value = 'Luas total (Ha)'; ws.getCell(rH, cT).value = ha;
-  ws.getCell(rH + 1, cT - 3).value = 'Per orang (Ha)'; ws.getCell(rH + 1, cT).value = { formula: `${kolom(cT)}${rH}/${n}` };
-  ws.getCell(rH + 2, cT - 3).value = 'Per hari (Ha)'; ws.getCell(rH + 2, cT).value = { formula: `${kolom(cT)}${rH + 1}/${D}` };
-  ws.getCell(rH + 3, cT - 3).value = 'Upah /Ha (Rp)'; ws.getCell(rH + 3, cT).value = !termin ? (sama ? Number(x0.harga) : Math.round(upahHa)) : potong ? { formula: `(${Math.round(ha * tf * 0.75)}-${potong})/${ha}` } : { formula: `${tf}*${persen}%` };
-  [0, 1, 2].forEach(k => { ws.getCell(rH + k, cT).numFmt = '0.00000'; }); ws.getCell(rH + 3, cT).numFmt = rp;
-  ws.getCell(rH + 4, cT - 3).value = 'Total (Rp)'; ws.getCell(rH + 4, cT).value = total; ws.getCell(rH + 4, cT).numFmt = rp; ws.getCell(rH + 4, cT - 3).font = { size: 8, color: { argb: 'FF666666' } };
-  for (let k = 0; k < 4; k++) ws.getCell(rH + k, cT - 3).font = { size: 8, color: { argb: 'FF666666' } };
-  const perHari = `$${kolom(cT)}$${rH + 2}`, upahC = `$${kolom(cT)}$${rH + 3}`, luasO = bagiLuas(ha, n);
-  ws.getCell(rH + 1, cT).value = luasO[n - 1] ?? 0; ws.getCell(rH + 2, cT).value = (luasO[n - 1] ?? 0) / D;
+  // upah per Ha langsung di rumus (tanpa sel bantu di bawah tabel)
+  const upahV = !termin ? (sama ? Number(x0.harga) : Math.round(upahHa)) : potong ? (Math.round(ha * tf * 0.75) - potong) / ha : tf * persen / 100;
+  const upahC = String(+upahV.toFixed(6)), luasO = bagiLuas(ha, n);
   orang.forEach((p, i) => { const r = R0 + i;
     ws.getCell(r, 1).value = i + 1; ws.getCell(r, 2).value = p.nama; ws.getCell(r, 3).value = p.jabatan || 'Crew Reklamasi';
     ws.getCell(r, 4).value = { formula: `SUM(${kolom(c0)}${r}:${kolom(cL)}${r})` }; ws.getCell(r, 4).numFmt = haF;
@@ -133,7 +127,7 @@ async function buatExcel({ vendor, sel, orang, start, end, bayar, hrga }) {
     s.getCell('A1').value = 'SLIP GAJI HARIAN'; s.getCell('A1').font = { bold: true, size: 11 };
     const kv = (row, a, v, fmtv) => { s.getCell(`A${row}`).value = a; s.getCell(`B${row}`).value = ':'; s.getCell(`C${row}`).value = v; if (fmtv) s.getCell(`C${row}`).numFmt = fmtv; };
     kv(4, 'Nama', { formula: `Rekap!B${r}` }); s.getCell('C4').font = { bold: true };
-    kv(5, 'Jabatan', { formula: `Rekap!C${r}` }); kv(6, 'Periode', periodeTxt); kv(7, 'Besaran Upah', { formula: `Rekap!${upahC.replace(/\$/g, '')}` }, '#,##0'); s.getCell('D7').value = '/' + satuan;
+    kv(5, 'Jabatan', { formula: `Rekap!C${r}` }); kv(6, 'Periode', periodeTxt); kv(7, 'Besaran Upah', upahV, '#,##0'); s.getCell('D7').value = '/' + satuan;
     kv(8, 'Note', satuan === 'Ha' ? 'Luasan' : 'Volume'); s.getCell('D8').value = { formula: `Rekap!D${r}` }; s.getCell('D8').numFmt = haF; s.getCell('E8').value = satuan; ['A8', 'C8', 'D8', 'E8'].forEach(k => { s.getCell(k).font = { italic: true }; });
     s.getCell('G4').value = 'Income :'; s.getCell('G5').value = 'Gaji'; s.getCell('I5').value = { formula: `Rekap!${kolom(cT)}${r}` }; s.getCell('I5').numFmt = '#,##0';
     s.getCell('A12').value = 'Take Home Pay'; s.getCell('G12').value = kota; s.getCell('G12').font = { italic: true };
