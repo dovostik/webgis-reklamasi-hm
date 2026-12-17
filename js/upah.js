@@ -109,12 +109,30 @@ async function buatExcel({ vendor, sel, orang, start, end, bayar, hrga }) {
   for (let c = 4; c <= cT; c++) { ws.getCell(RJ, c).value = { formula: `SUM(${kolom(c)}${R0}:${kolom(c)}${RL})` }; ws.getCell(RJ, c).numFmt = c === cT ? '"Rp" #,##0' : haF; }
   for (let r = 4; r <= RJ; r++) for (let c = 1; c <= cT; c++) { const x = ws.getCell(r, c); x.border = box; if (r >= R0) x.font = { size: 9, bold: r === RJ }; }
   const blokTxt = sel.map(t => `${G.blokName(t.b)} ${fmt(t.x.ha, 2)} ${satuan}${t.x.ba ? ` (${t.x.ba.nomor})` : ''}`).join('; ');
-  const n2 = !termin ? `2. Pembayaran ${namaKerja.toLowerCase()} seluas ${fmt(ha, 2)} ${satuan} dengan Harga per ${satuan.toLowerCase()} adalah Rp ${fmt(sama ? Number(x0.harga) : Math.round(upahHa))},-`
-    : potong ? `2. Pembayaran luasan ${fmt(ha, 2)} Ha dilakukan 75% dari harga total/ha Rp ${fmt(tf)} = Rp ${fmt(Math.round(ha * tf * 0.75))}, dikurangi pengajiran yang sudah dibayar Rp ${fmt(potong)} = Rp ${fmt(total)}`
-    : `2. Pembayaran luasan ${fmt(ha, 2)} Ha dilakukan ${fmt(persen)}% dari harga total/ha Rp ${fmt(tf)} = (Rp ${fmt(Math.round(tf * persen / 100))}/Ha)`;
-  const notes = ['Note :', `1. Penggajian pada tanggal ${tglPanjang(bayar)} terlampir`, n2, ...(ketMaster ? [`3. ${ketMaster.charAt(0).toUpperCase() + ketMaster.slice(1)}`] : []), `${ketMaster ? 4 : 3}. Blok: ${blokTxt}`];
-  notes.forEach((t, i) => { ws.getCell(RJ + 1 + i, 2).value = t; ws.getCell(RJ + 1 + i, 2).font = { size: 9 }; });
-  const rS = RJ + 7, cols = [2, Math.max(6, Math.round(cT * 0.3)), Math.max(10, Math.round(cT * 0.58)), Math.max(14, cT - 5)];
+  // catatan di bawah tabel; termin ExDAS diberi rincian kalkulasi per hektar (nilai rupiah rata kanan di kolom THP)
+  const notes = [{ t: 'Note :', b: true }, { t: `1. Penggajian pada tanggal ${tglPanjang(bayar)} terlampir` }];
+  if (termin) {
+    const tH = Math.round(tf * persen / 100), pjHa = potong && ha ? Math.round(potong / ha) : 0, sisaHa = tH - pjHa, perHa = '"Rp" #,##0" /Ha"';
+    notes.push({ t: `2. Rincian kalkulasi Termin ${x0.ke} per hektar (luasan ${fmt(ha, 2)} Ha)`, b: true, kepala: true, v: 'Nilai', f: '@' },
+      { t: '     a. Harga paket penanaman ExDAS', v: tf, f: perHa },
+      { t: `     b. Termin ${x0.ke} sebesar ${fmt(persen)}% × Rp ${fmt(tf)}`, v: tH, f: perHa });
+    if (potong) notes.push({ t: '     c. Dikurangi upah pengajiran (sudah dibayar di depan)', v: -pjHa, f: '"− Rp" #,##0" /Ha";"− Rp" #,##0" /Ha"' },
+      { t: `     d. Sisa biaya termin ${x0.ke}`, v: sisaHa, f: perHa, b: true, garis: true });
+    notes.push({ t: `     ${potong ? 'e' : 'c'}. Total dibayarkan ${fmt(ha, 2)} Ha × Rp ${fmt(potong ? sisaHa : tH)} (jumlah THP)`, v: { formula: `${kolom(cT)}${RJ}` }, f: '"Rp" #,##0', b: true, garis: true, akhir: true });
+  } else notes.push({ t: `2. Pembayaran ${namaKerja.toLowerCase()} seluas ${fmt(ha, 2)} ${satuan} dengan Harga per ${satuan.toLowerCase()} adalah Rp ${fmt(sama ? Number(x0.harga) : Math.round(upahHa))},-` });
+  if (ketMaster) notes.push({ t: `3. ${ketMaster.charAt(0).toUpperCase() + ketMaster.slice(1)}` });
+  notes.push({ t: `${ketMaster ? 4 : 3}. Blok: ${blokTxt}` });
+  // rincian termin: tabel kecil berbingkai — uraian di kolom B:D, nilai di beberapa kolom tanggal pertama
+  const vA = D >= 4 ? c0 : cT, vB = D >= 4 ? Math.min(c0 + 5, cL) : cT, hijau = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFE8F3EC' } };
+  notes.forEach((n, i) => {
+    const r = RJ + 1 + i, c = ws.getCell(r, 2); c.value = n.t.trim(); c.font = { size: 9, bold: !!n.b };
+    if (n.v == null && !n.kepala) return;
+    ws.mergeCells(r, 2, r, 4); if (vB > vA) ws.mergeCells(r, vA, r, vB);
+    const v = ws.getCell(r, vA); c.alignment = { indent: n.kepala ? 0 : 1, vertical: 'middle' };
+    if (n.v != null) { v.value = n.v; v.numFmt = n.f; v.font = { size: 9, bold: !!n.b }; v.alignment = { horizontal: 'right', vertical: 'middle' }; }
+    for (let k = 2; k <= vB; k++) { if (k > 4 && k < vA) continue; const x = ws.getCell(r, k); x.border = { top: n.garis || n.kepala ? thin : undefined, bottom: n.akhir || n.kepala ? thin : undefined, left: k === 2 ? thin : undefined, right: k === vB || k === 4 ? thin : undefined }; if (n.kepala || n.b) x.fill = hijau; }
+  });;
+  const rS = RJ + notes.length + 3, cols = [2, Math.max(6, Math.round(cT * 0.3)), Math.max(10, Math.round(cT * 0.58)), Math.max(14, cT - 5)];
   ws.getCell(rS - 1, 2).value = kota; ws.getCell(rS - 1, 2).font = { size: 9 };
   const sg = [['Dibuat oleh,', nmRole('spv') || nmJab(/spv/i) || '', 'SPV Reclamation'], ['Diperiksa oleh,', nmRole('suptend') || '', 'Reclamation Supt.'], ['Diketahui oleh,', hrga, 'HRGA Supt.'], ['Diketahui oleh,', nmJab(/ktt|kepala teknik/i) || '', 'KTT - PT HM']];
   sg.forEach(([l, nmv, j], i) => { const c = cols[i]; ws.getCell(rS, c).value = l; ws.getCell(rS + 5, c).value = nmv; ws.getCell(rS + 5, c).font = { bold: true, underline: true, size: 9 }; ws.getCell(rS + 6, c).value = j; [rS, rS + 6].forEach(r => { ws.getCell(r, c).font = { size: 9 }; }); });
