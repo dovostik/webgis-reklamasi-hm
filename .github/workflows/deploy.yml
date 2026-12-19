@@ -95,6 +95,16 @@ jobs:
           print(json.dumps(m, indent=1))
           P
           du -sh _site _site/ortho/* 2>/dev/null || true
+          echo "Jumlah file situs: $(find _site -type f | wc -l) (batas Cloudflare Pages 20000)"
+      # Cloudflare Pages (alamat baru). Butuh secret CLOUDFLARE_API_TOKEN dan CLOUDFLARE_ACCOUNT_ID; dilewati bila belum ada.
+      - name: Terbitkan ke Cloudflare Pages
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then echo "::warning::Secret Cloudflare belum diisi, langkah dilewati"; exit 0; fi
+          npx -y wrangler@3 pages project create reklamasi-hm --production-branch=main 2>&1 | tail -2 || true
+          npx -y wrangler@3 pages deploy _site --project-name=reklamasi-hm --branch=main --commit-dirty=true
       - uses: actions/upload-pages-artifact@v3
         with: { path: _site }
       - id: dep
