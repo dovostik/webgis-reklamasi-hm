@@ -101,6 +101,17 @@ jobs:
       - name: Perbarui cabang cf-pages
         run: |
           cp -r _site /tmp/cf && cd /tmp/cf && rm -f .gitignore README.md
+          # batas Cloudflare Pages 20.000 file: ubin zoom 19 tidak diikutkan (resolusi drone ±0,5 m sudah terwakili zoom 18; peta memperbesar zoom 18)
+          find ortho -mindepth 3 -maxdepth 3 -type d -name 19 -exec rm -rf {} + 2>/dev/null || true
+          python3 - <<'P'
+          import json, glob
+          for f in glob.glob('ortho/meta.json') + glob.glob('ortho/*/meta.json'):
+              m = json.load(open(f))
+              for v in ([m] if 'maxzoom' in m else m.values()):
+                  if isinstance(v, dict) and v.get('maxzoom', 0) > 18: v['maxzoom'] = 18
+              json.dump(m, open(f, 'w'))
+          P
+          echo "Jumlah file cf-pages: $(find . -type f -not -path './.git/*' | wc -l)"
           printf '/sw.js\n  Cache-Control: no-cache\n/index.html\n  Cache-Control: no-cache\n/ortho/meta.json\n  Cache-Control: no-cache\n' > _headers
           git init -q -b cf-pages && git config user.name "github-actions" && git config user.email "actions@github.com"
           git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
