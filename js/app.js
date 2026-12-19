@@ -188,7 +188,8 @@ export function tugasList() {
     if ((isRole('exdas') || isRole('bumdes') || isRole('owner')) && S.kirim.some(k => k.blok_id === b.id && k.status === 'dikirim')) { const ks = S.kirim.filter(k => k.blok_id === b.id && k.status === 'dikirim'); out.push({ b, p, t: `Terima kiriman bibit: ${ks.map(k => (S.jenisMap[k.jenis]?.nama || k.jenis) + ' ' + fmt(k.n)).join(', ')}`, k: 'warn', href: '#kirim' }); }
     if ((isRole('exdas') || isRole('bumdes') || isRole('owner')) && (S.kirim_mat || []).some(k => k.blok_id === b.id && k.status === 'dikirim')) { const ks = S.kirim_mat.filter(k => k.blok_id === b.id && k.status === 'dikirim'); out.push({ b, p, t: `Terima material: ${ks.map(k => k.barang + ' ' + fmt(k.n, 1)).join(', ')}`, k: 'warn', href: '#kirim' }); }
     if (isRole('owner') || isRole('admin')) {
-      if (p && (['siap_inspeksi', 'verifikasi'].includes(p.status) || (p.tipe === 'retensi' && p.hasil?.v2 && p.status === 'pelaksanaan'))) { const lk = L.lockInfo(p); out.push({ b, p, t: (p.status === 'verifikasi' ? 'Verifikasi tag GL' : p.tipe === 'retensi' ? 'Inspeksi retensi' : 'Inspeksi') + (lk ? ` · mulai ${tgl(lk.until)}` : ' · siap'), k: lk ? 'idle' : 'pend' }); }
+      if (p && p.tipe === 'rotasi' && p.status === 'siap_inspeksi' && !p.pp?.gl_ok) out.push({ b, p, t: 'Periksa penyelesaian perawatan BUMDES (setujui / batalkan)', k: 'warn' });
+      else if (p && (['siap_inspeksi', 'verifikasi'].includes(p.status) || (p.tipe === 'retensi' && p.hasil?.v2 && p.status === 'pelaksanaan'))) { const lk = L.lockInfo(p); out.push({ b, p, t: (p.status === 'verifikasi' ? 'Verifikasi tag GL' : p.tipe === 'retensi' ? 'Inspeksi retensi' : 'Inspeksi') + (lk ? ` · mulai ${tgl(lk.until)}` : ' · siap'), k: lk ? 'idle' : 'pend' }); }
       if (p && p.status === 'inspeksi') out.push({ b, p, t: 'Inspeksi sedang berjalan', k: 'pend' });
     }
     if (isRole('exdas') || isRole('bumdes')) {
@@ -403,14 +404,33 @@ function renderBlok(id) {
     }
   }
   // --- GL owner ---
+  const rawatCek = p && p.tipe === 'rotasi' && p.status === 'siap_inspeksi' && !p.pp?.gl_ok;
   if ((isRole('owner') || isRole('admin')) && p) {
-    if (['siap_inspeksi', 'verifikasi'].includes(p.status) || (p.tipe === 'retensi' && p.hasil?.v2 && p.status === 'pelaksanaan')) {
+    if (!rawatCek && (['siap_inspeksi', 'verifikasi'].includes(p.status) || (p.tipe === 'retensi' && p.hasil?.v2 && p.status === 'pelaksanaan'))) {
       const lk = L.lockInfo(p);
       act += `<div class="card stack"><h2>${p.status === 'verifikasi' ? 'Verifikasi tag GL' : 'Inspeksi ' + G.TIPE_LBL[p.tipe].toLowerCase()}</h2>${lk ? `<div class="alert warn">${esc(lk.why)}${lk.until ? ` Bisa dimulai ${tgl(lk.until)}.` : ''}</div>` : '<p class="small" style="margin:0">Sapu seluruh jalur. Jejak GPS direkam otomatis. Wajib 4 foto kegiatan.</p>'}<button class="btn block" id="gStart" ${lk ? 'disabled' : ''}>Mulai ${p.status === 'verifikasi' ? 'verifikasi' : 'inspeksi'}</button></div>`;
     }
     if (p.status === 'ajukan_ba' && p.tipe === 'cek1') act += `<div class="card stack"><h2>Ajukan BA Keberhasilan Penilaian</h2><p class="small" style="margin:0">Hasil Cek 1 ${fmt(p.pct, 2)}% (≥ ${G.STD.ambang}%) dan semua tag GL sudah disulam ExDAS. Lampiran: 4 foto inspeksi, peta jejak GPS, dan titik tag.</p><button class="btn block" id="gAjukan">Ajukan BA KP ke Suptend</button></div>`;
     if (p.status === 'inspeksi') { const s = S.sesi.find(x => x.periode_id === p.id && !x.selesai_at); act += `<div class="card stack"><h2>Sesi berjalan</h2><p class="small" style="margin:0">Oleh ${esc(nm(s?.oleh))} sejak ${tgl(s?.mulai_at)} ${jam(s?.mulai_at)}.</p><a class="btn block" href="#sesi/${s?.id}">Lanjutkan sesi</a></div>`; }
   }
+  // penyelesaian perawatan BUMDES: GL memeriksa dulu (material, foto) lalu menyetujui atau membatalkan
+  if (p && p.tipe === 'rotasi' && p.status === 'siap_inspeksi' && isRole('admin', 'spv', 'suptend', 'owner')) {
+    const n0 = G.needs(b.ha), it = G.paketItems(p), parts = [...(it.includes('pupuk') ? [['npk', 'NPK', n0.npkRawat, 'kg']] : []), ...(it.includes('semprot') ? [['roundup', 'Round Up', n0.roundup, 'liter']] : [])].map(([kel, lbl, need, sat]) => {
+      const used = (S.kirim_mat || []).filter(k => k.periode_id === p.id && k.kel === kel && k.status === 'diterima').reduce((a, k) => a + Number(k.n) - Number(k.sisa_at ? k.sisa || 0 : k.kembali_at ? k.kembali || 0 : 0), 0);
+      const kirim = (S.kirim_mat || []).filter(k => k.periode_id === p.id && k.kel === kel && k.status === 'dikirim').reduce((a, k) => a + Number(k.n), 0);
+      return { lbl, need, sat, used, kirim, pct: need ? used / need * 100 : 100 }; });
+    const kurang = parts.filter(x => x.pct < 90), ok = p.pp?.gl_ok, bisaOk = isRole('owner', 'admin') && !ok, bisaBatal = !S.sesi.some(s => s.periode_id === p.id);
+    act += `<div class="card stack" style="border-left:4px solid var(${ok ? '--ok' : kurang.length ? '--bad' : '--warn'})"><div class="row between"><h2>Penyelesaian perawatan rotasi ${p.nomor}</h2>${ok ? '<span class="pill s-ok">Disetujui GL</span>' : '<span class="pill s-warn">Menunggu GL</span>'}</div>
+      <p class="small" style="margin:0">Dinyatakan selesai oleh ${esc(nm(p.pp?.oleh))} · ${tgl(p.pp?.diajukan_at || p.vendor_selesai_at)} ${jam(p.pp?.diajukan_at || p.vendor_selesai_at)}</p>
+      ${parts.length ? `<table class="tbl small"><tr><th>Material</th><th style="text-align:right">Diterima/terpakai</th><th style="text-align:right">Kebutuhan</th><th style="text-align:right">%</th></tr>${parts.map(x => `<tr><td>${x.lbl}</td><td style="text-align:right">${fmt(x.used, 1)} ${x.sat}${x.kirim ? `<br><small class="muted">+${fmt(x.kirim, 1)} masih dikirim</small>` : ''}</td><td style="text-align:right">${fmt(x.need, 1)} ${x.sat}</td><td style="text-align:right;${x.pct < 90 ? 'color:var(--bad);font-weight:700' : ''}">${fmt(x.pct, 0)}%</td></tr>`).join('')}</table>` : '<p class="small muted" style="margin:0">Paket rotasi ini tanpa material.</p>'}
+      ${kurang.length ? `<div class="alert bad">Material belum lengkap: ${kurang.map(x => `${x.lbl} baru ${fmt(x.pct, 0)}%`).join(', ')}. Pertimbangkan <b>Batalkan penyelesaian</b> supaya BUMDES melanjutkan pekerjaan setelah material dikirim.</div>` : ''}
+      ${ppFotos(p)}
+      ${ok ? `<p class="small" style="margin:0">Disetujui ${esc(nm(ok.oleh))} · ${tgl(ok.at)} ${jam(ok.at)}${ok.catatan ? ' · ' + esc(ok.catatan) : ''}. GL dapat melanjutkan inspeksi.</p>` : ''}
+      ${bisaOk || bisaBatal ? `<div class="grid2">${bisaBatal ? '<button class="btn ghost" id="rBatal" style="color:var(--bad);border-color:var(--bad)">Batalkan penyelesaian</button>' : '<span></span>'}${bisaOk ? '<button class="btn" id="rOk">Setujui penyelesaian</button>' : '<span></span>'}</div>` : ''}
+      <p class="note" style="margin:0">Dibatalkan = rotasi kembali ke BUMDES (pelaksanaan); foto lama disimpan di riwayat dan BUMDES melapor selesai lagi setelah pekerjaan lengkap.</p></div>`;
+  }
+  if (p && p.tipe === 'rotasi' && p.status === 'pelaksanaan' && p.pp?.batal?.length) { const h = p.pp.batal[p.pp.batal.length - 1];
+    act += `<div class="alert warn">Penyelesaian perawatan sebelumnya <b>dibatalkan</b> oleh ${esc(nm(h.oleh))} ${tgl(h.at)}. Alasan: ${esc(h.alasan)}. Lanjutkan pekerjaan sesuai paket, lalu tekan Perawatan selesai lagi.</div>`; }
   act += ksBlokCard(p);
   if (b.layer === 'perawatan') act += paketCard(b, rotAktif(b));
   // blok dibuka keliru: batalkan penanaman / rotasi perawatan selama belum ada kegiatan
@@ -512,6 +532,28 @@ function renderBlok(id) {
     const ids = S.profiles.filter(x => x.aktif !== false && x.id !== S.me.id && ['spv', 'suptend', p.vendor, ...(p.tipe === 'rotasi' ? [] : ['nursery'])].includes(x.role)).map(x => x.id);
     notify(ids, `${G.blokName(b)}: ${apa} dibatalkan`, `${S.me.nama}: ${alasan}`, '#blok/' + b.id).catch(() => {});
     toast(`${apa[0].toUpperCase() + apa.slice(1)} di ${G.blokName(b)} dibatalkan.`, 3500); route();
+  });
+  on('#rOk', async () => {
+    const cat = await new Promise(res => sheet(`<form class="stack" id="rof"><h2>Setujui penyelesaian perawatan</h2><p class="small" style="margin:0">${esc(G.blokName(b))} rotasi ${p.nomor}. Setelah disetujui, GL melanjutkan inspeksi.</p><label class="f" for="roC">Catatan <small>opsional</small><input id="roC"></label><div class="grid2"><button type="button" class="btn ghost" data-close>Kembali</button><button class="btn" type="submit">Setujui</button></div></form>`, (box, close) => {
+      box.querySelector('#rof').addEventListener('submit', e => { e.preventDefault(); const v = box.querySelector('#roC').value.trim(); close(); res({ v }); });
+      const iv = setInterval(() => { if (!document.getElementById('rof')) { clearInterval(iv); res(null); } }, 400);
+    }));
+    if (!cat) return;
+    try { await upd('periode', { id: p.id }, { pp: { ...(p.pp || {}), gl_ok: { oleh: S.me.id, at: new Date().toISOString(), catatan: cat.v || null } } }, { offline: false });
+      notify(S.profiles.filter(x => x.aktif !== false && ['bumdes', 'spv', 'suptend'].includes(x.role)).map(x => x.id), `Penyelesaian perawatan ${G.blokName(b)} disetujui GL`, `Rotasi ${p.nomor}${cat.v ? ' · ' + cat.v : ''}`, '#blok/' + b.id).catch(() => {});
+      toast('Penyelesaian disetujui. Inspeksi bisa dimulai.', 3000); route(); }
+    catch (x) { toast(x.net ? 'Butuh sinyal.' : x.message); }
+  });
+  on('#rBatal', async () => {
+    const al = await new Promise(res => sheet(`<form class="stack" id="rbf"><h2>Batalkan penyelesaian perawatan</h2><p class="small" style="margin:0">${esc(G.blokName(b))} rotasi ${p.nomor} kembali ke BUMDES (pelaksanaan). Paket pekerjaan dan material yang sudah diterima tetap tercatat.</p><label class="f" for="rbA">Alasan <small>wajib, tampil ke BUMDES</small><textarea id="rbA" rows="3" placeholder="mis. Round Up belum dikirim, NPK baru 45%"></textarea></label><p class="err" id="rbE" hidden></p><div class="grid2"><button type="button" class="btn ghost" data-close>Kembali</button><button class="btn" type="submit" style="background:var(--bad)">Batalkan</button></div></form>`, (box, close) => {
+      box.querySelector('#rbf').addEventListener('submit', e => { e.preventDefault(); const v = box.querySelector('#rbA').value.trim(); if (!v) { const er = box.querySelector('#rbE'); er.textContent = 'Isi alasan.'; er.hidden = false; return; } close(); res(v); });
+      const iv = setInterval(() => { if (!document.getElementById('rbf')) { clearInterval(iv); res(null); } }, 400);
+    }));
+    if (!al) return;
+    try { await SB.rpc('batal_penyelesaian_rawat', { p_periode: p.id, p_alasan: al }); await loadAll().catch(() => {});
+      notify(S.profiles.filter(x => x.aktif !== false && ['bumdes', 'spv', 'suptend', 'owner'].includes(x.role) && x.id !== S.me.id).map(x => x.id), `Penyelesaian perawatan ${G.blokName(b)} dibatalkan`, `Alasan: ${al}. Lanjutkan pekerjaan lalu tekan Perawatan selesai lagi.`, '#blok/' + b.id).catch(() => {});
+      toast('Penyelesaian dibatalkan. Rotasi kembali ke BUMDES.', 3500); route(); }
+    catch (x) { toast(x.net ? 'Membatalkan butuh sinyal.' : x.message, 5000); }
   });
   on('#vLapor', async () => laporTanam(b, p));
   on('#vTag', async () => { await vendorNewTag(b, p); route(); });

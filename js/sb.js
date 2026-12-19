@@ -184,6 +184,11 @@ function makeMock() {
       if (fn === 'tim_paket') { const ag = cek(); return { ...paket(ag.sesi_id), saya: { id: ag.id, nama: ag.nama, selesai_at: ag.selesai_at } }; }
       if (fn === 'hapus_catatan_sesi') { const e = tbl('tag_event').find(x => String(x.id) === String(a.p_event)); if (!e) return { ok: true }; db.tag_event = tbl('tag_event').filter(x => x !== e); if (!db.tag_event.some(x => x.tag_id === e.tag_id)) db.tag = tbl('tag').filter(t => t.id !== e.tag_id); persist(); return { ok: true }; }
       if (fn === 'tim_batal_anggota') { const evs = tbl('tag_event').filter(e => e.anggota_id === a.p_anggota), tids = new Set(evs.map(e => e.tag_id)); db.tag_event = tbl('tag_event').filter(e => e.anggota_id !== a.p_anggota); db.tag = tbl('tag').filter(t => !(tids.has(t.id) && !db.tag_event.some(e => e.tag_id === t.id))); db.sesi_anggota = tbl('sesi_anggota').filter(x => x.id !== a.p_anggota); db.__batal = [...(db.__batal || []), a.p_anggota]; persist(); return { ok: true }; }
+      if (fn === 'batal_penyelesaian_rawat') { const p = tbl('periode').find(r => r.id === a.p_periode); const no = m => { throw new ApiError(m, 400, { message: m }); };
+        if (!p || p.tipe !== 'rotasi' || p.status !== 'siap_inspeksi') no('Hanya perawatan yang sudah dinyatakan selesai dan belum diinspeksi yang bisa dibatalkan');
+        if (!String(a.p_alasan || '').trim()) no('Alasan pembatalan wajib diisi');
+        const h = { at: now(), oleh: me()?.id, alasan: a.p_alasan, foto: p.pp?.foto, meta: p.pp?.meta, label: p.pp?.label, diajukan_at: p.pp?.diajukan_at };
+        Object.assign(p, { status: 'pelaksanaan', vendor_selesai_at: null, pp: { batal: [...(p.pp?.batal || []), h] } }); persist(); return h; }
       if (fn === 'batal_buka_blok') { const p = tbl('periode').find(r => r.id === a.p_periode); const no = m => { throw new ApiError(m, 400, { message: m }); };
         if (!p) no('Periode tidak ditemukan.'); if (!String(a.p_alasan || '').trim()) no('Isi alasan pembatalan.');
         if ((tbl('kirim_mat') || []).some(k => k.periode_id === p.id)) no('Material sudah dikirim ke blok ini. Kembalikan / hapus pengiriman material dulu.');
