@@ -206,10 +206,17 @@ export function makeLogic(S) {
       const o = out[t.blok_id] = out[t.blok_id] || { blok_id: t.blok_id, perJenis: {}, total: 0, tags: [] };
       o.perJenis[jm] = (o.perJenis[jm] || 0) + 1; o.total++; o.tags.push(t);
     });
+    // dipisah per kelompok: FG (pionir) dan lokal (sisipan); jenis tak diketahui dihitung terpisah
+    const grp = k => k === '?' || !J()[k] ? 'x' : J()[k].tipe === 'pionir' ? 'pio' : 'sis';
     Object.values(out).forEach(o => {
-      const st = stokTampung(o.blok_id); const dk = dalamKirim(o.blok_id).reduce((a, k) => a + k.n, 0);
+      const st = stokTampung(o.blok_id), dkL = dalamKirim(o.blok_id), dk = dkL.reduce((a, k) => a + k.n, 0);
       o.tersedia = Object.values(st).reduce((a, b) => a + b, 0) + dk;
       o.kurang = Math.max(0, o.total - o.tersedia);
+      o.grup = { pio: { mati: 0, tersedia: 0, jenis: {} }, sis: { mati: 0, tersedia: 0, jenis: {} }, x: { mati: 0, tersedia: 0, jenis: {} } };
+      Object.entries(o.perJenis).forEach(([k, v]) => { const g = o.grup[grp(k)]; g.mati += v; g.jenis[k] = v; });
+      Object.entries(st).forEach(([k, v]) => { if (v > 0) o.grup[grp(k)].tersedia += v; });
+      dkL.forEach(k => { o.grup[grp(k.jenis)].tersedia += k.n; });
+      Object.values(o.grup).forEach(g => { g.kurang = Math.max(0, g.mati - g.tersedia); });
     });
     return Object.values(out);
   }
