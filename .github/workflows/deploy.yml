@@ -96,15 +96,17 @@ jobs:
           P
           du -sh _site _site/ortho/* 2>/dev/null || true
           echo "Jumlah file situs: $(find _site -type f | wc -l) (batas Cloudflare Pages 20000)"
-      # Cloudflare Pages (alamat baru). Butuh secret CLOUDFLARE_API_TOKEN dan CLOUDFLARE_ACCOUNT_ID; dilewati bila belum ada.
-      - name: Terbitkan ke Cloudflare Pages
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      # Cloudflare Pages (alamat baru): situs jadi (termasuk ubin ortho) disimpan di cabang "cf-pages".
+      # Di Cloudflare, proyek Pages dihubungkan ke repo ini dengan production branch cf-pages, tanpa build. Tidak perlu secret.
+      - name: Perbarui cabang cf-pages
         run: |
-          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then echo "::warning::Secret Cloudflare belum diisi, langkah dilewati"; exit 0; fi
-          npx -y wrangler@3 pages project create reklamasi-hm --production-branch=main 2>&1 | tail -2 || true
-          npx -y wrangler@3 pages deploy _site --project-name=reklamasi-hm --branch=main --commit-dirty=true
+          cp -r _site /tmp/cf && cd /tmp/cf
+          printf '/sw.js\n  Cache-Control: no-cache\n/index.html\n  Cache-Control: no-cache\n/ortho/meta.json\n  Cache-Control: no-cache\n' > _headers
+          git init -q -b cf-pages && git config user.name "github-actions" && git config user.email "actions@github.com"
+          git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
+          if git fetch -q --depth=1 origin cf-pages 2>/dev/null; then git reset -q --soft FETCH_HEAD; fi
+          git add -A
+          if git diff --cached --quiet; then echo "cf-pages tidak berubah"; else git commit -qm "situs ${GITHUB_SHA::7}" && git push -q origin cf-pages; fi
       - uses: actions/upload-pages-artifact@v3
         with: { path: _site }
       - id: dep
