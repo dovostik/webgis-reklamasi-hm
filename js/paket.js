@@ -18,7 +18,7 @@ export function paketCard(b, p) {
   const k = G.paketOf(p), it = G.paketItems(p), ubah = Object.keys(k.ganti).length || Object.keys(k.tambah).length;
   const row = x => { const std = G.PAKET_STD.includes(x), dari = Object.entries(k.ganti).find(([, v]) => v === x)?.[0], tb = !!k.tambah[x] && !std && !dari, m = matTxt(x, b);
     return `<div class="row between" style="gap:8px;padding:4px 0"><span>${esc(IT[x]?.lbl || x)}${IT[x]?.takar ? ` <small class="muted">${IT[x].takar}</small>` : ''}${dari ? ` <small class="muted">(pengganti ${esc(IT[dari].lbl)})</small>` : ''}</span><span class="small" style="text-align:right">${m ? esc(m) : ''}${tb ? `${m ? '<br>' : ''}<span class="pill s-warn">tambahan</span>` : ''}</span></div>`; };
-  const bisa = canPaket() && p.status === 'pelaksanaan' && !(p.pp?.foto || []).some(Boolean);
+  const bisa = canPaket() && p.status === 'pelaksanaan';
   return `<div class="card stack"><div class="row between"><h2>Paket pekerjaan · rotasi ${p.nomor}</h2>${ubah ? '<span class="pill s-warn">diubah</span>' : '<span class="pill s-idle">standar</span>'}</div>
     <div>${it.map(row).join('')}</div>
     ${ubah ? `<p class="small muted" style="margin:0">Diubah ${esc(nmOf(k.oleh))} · ${tgl(k.at)}${k.alasan ? ' · ' + esc(k.alasan) : ''}</p>` : ''}

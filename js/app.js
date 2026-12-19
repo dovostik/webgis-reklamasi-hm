@@ -430,7 +430,7 @@ function renderBlok(id) {
       <p class="note" style="margin:0">Dibatalkan = rotasi kembali ke BUMDES (pelaksanaan); foto lama disimpan di riwayat dan BUMDES melapor selesai lagi setelah pekerjaan lengkap.</p></div>`;
   }
   if (p && p.tipe === 'rotasi' && p.status === 'pelaksanaan' && p.pp?.batal?.length) { const h = p.pp.batal[p.pp.batal.length - 1];
-    act += `<div class="alert warn">Penyelesaian perawatan sebelumnya <b>dibatalkan</b> oleh ${esc(nm(h.oleh))} ${tgl(h.at)}. Alasan: ${esc(h.alasan)}. Lanjutkan pekerjaan sesuai paket, lalu tekan Perawatan selesai lagi.</div>`; }
+    act += `<div class="alert warn">Penyelesaian perawatan sebelumnya <b>dibatalkan</b> oleh ${esc(nm(h.oleh))} ${tgl(h.at)}. Alasan: ${esc(h.alasan)}. Lanjutkan pekerjaan sesuai paket, lalu tekan Perawatan selesai lagi.${(p.pp?.foto || []).some(Boolean) ? ' Foto sebelumnya tetap tersimpan dan otomatis terpasang saat melapor selesai.' : ''}</div>${(p.pp?.foto || []).some(Boolean) ? ppFotos(p) : ''}`; }
   act += ksBlokCard(p);
   if (b.layer === 'perawatan') act += paketCard(b, rotAktif(b));
   // blok dibuka keliru: batalkan penanaman / rotasi perawatan selama belum ada kegiatan
@@ -648,7 +648,9 @@ async function laporTanam(b, p) {
   const rawat = p.tipe === 'rotasi', FL = G.ppFotoLbl(p);
   const stok = rawat ? {} : L.stokTampung(b.id); const foto = FL.map(() => null), meta = FL.map(() => null);
   // pengajuan ulang setelah dibatalkan: foto pengajuan sebelumnya dipakai lagi (bisa diganti)
-  const prev = (p.pp?.batal || []).slice(-1)[0], prevBA = prev?.ba_id && S.ba.find(a => a.id === prev.ba_id);
+  const prev = (p.pp?.foto || []).some(Boolean) ? { foto: p.pp.foto, meta: p.pp.meta, label: p.pp.label } : (p.pp?.batal || []).slice(-1)[0], prevBA = prev?.ba_id && S.ba.find(a => a.id === prev.ba_id);
+  // foto lama dipasang menurut judulnya (paket bisa berubah setelah dibatalkan)
+  const pi = i => { if (!prev?.label) return i; const k = prev.label.indexOf(FL[i]); return k; };
   const prevN = prev ? (prev.foto || []).filter(Boolean).length || (prevBA?.data?.foto || []).filter(f => f?.src).length : 0;
   sheet(`<form class="stack" id="lt"><h2>${rawat ? 'Perawatan rotasi ' + p.nomor + ' selesai' : 'BA Penyelesaian Pekerjaan'}</h2><p class="small" style="margin:0">${rawat ? `Lampirkan ${FL.length} foto kegiatan perawatan di blok ini.`+' Foto ini masuk ke lampiran BA Penyelesaian Pekerjaan perawatan.' : 'Isi jumlah bibit yang benar-benar tertanam per jenis. Sisa yang tidak tertanam dikembalikan lewat tombol Kembalikan ke nursery.'}</p>
     ${Object.entries(stok).map(([k, v]) => `<label class="f" for="lt-${k}">${esc(S.jenisMap[k]?.nama)} <small>diterima di lapangan ${fmt(v)}</small><input type="number" min="0" max="${v}" id="lt-${k}" value="${v}" inputmode="numeric"></label>`).join('')}
@@ -660,9 +662,10 @@ async function laporTanam(b, p) {
       for (let i = 0; i < FL.length; i++) {
         const sp = box.querySelector('#pfi-' + i);
         try {
-          if (prev.foto?.[i]) { foto[i] = prev.foto[i]; meta[i] = prev.meta?.[i] || null; sp.innerHTML = `<img src="${await fileUrl('foto', foto[i])}" style="width:100%;height:80px;object-fit:cover;border-radius:6px" alt="">`; }
-          else if (prevBA?.data?.foto?.[i]?.src) { // BA PP sudah terbit: foto asli sudah dihapus, pakai salinan arsip di BA
-            const f = prevBA.data.foto[i]; sp.textContent = 'menyalin…'; const blob = await (await fetch(f.src)).blob(); const path = `pp/${p.id}/${i + 1}-${Date.now()}.jpg`;
+          const j = pi(i); if (j < 0) continue;
+          if (prev.foto?.[j]) { foto[i] = prev.foto[j]; meta[i] = prev.meta?.[j] || null; sp.innerHTML = `<img src="${await fileUrl('foto', foto[i])}" style="width:100%;height:80px;object-fit:cover;border-radius:6px" alt="">`; }
+          else if (prevBA?.data?.foto?.[j]?.src) { // BA PP sudah terbit: foto asli sudah dihapus, pakai salinan arsip di BA
+            const f = prevBA.data.foto[j]; sp.textContent = 'menyalin…'; const blob = await (await fetch(f.src)).blob(); const path = `pp/${p.id}/${i + 1}-${Date.now()}.jpg`;
             await uploadOrQueue('foto', path, blob); foto[i] = path; meta[i] = { lat: f.lat ?? null, lon: f.lon ?? null, at: f.at || null, src: f.src_type || 'arsip' }; sp.innerHTML = `<img src="${f.src}" style="width:100%;height:80px;object-fit:cover;border-radius:6px" alt="">`;
           }
         } catch (e) { sp.textContent = '+ foto'; foto[i] = null; }
