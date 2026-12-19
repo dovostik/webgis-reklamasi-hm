@@ -100,7 +100,7 @@ jobs:
       # Di Cloudflare, proyek Pages dihubungkan ke repo ini dengan production branch cf-pages, tanpa build. Tidak perlu secret.
       - name: Perbarui cabang cf-pages
         run: |
-          cp -r _site /tmp/cf && cd /tmp/cf
+          cp -r _site /tmp/cf && cd /tmp/cf && rm -f .gitignore README.md
           printf '/sw.js\n  Cache-Control: no-cache\n/index.html\n  Cache-Control: no-cache\n/ortho/meta.json\n  Cache-Control: no-cache\n' > _headers
           git init -q -b cf-pages && git config user.name "github-actions" && git config user.email "actions@github.com"
           git remote add origin "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git"
