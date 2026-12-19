@@ -7,6 +7,7 @@ import { paketCard, bindPaket } from './paket.js';
 import { renderVendor } from './vendor.js';
 import { renderAturan } from './aturan.js';
 import { SB } from './sb.js';
+import { pasangPindah } from './pindah.js';
 import { S, L, loadAll, derive, ins, upd, flush, pending, outboxGagal, kirimUlangGagal, netState, isOnline, notify, viewing, setViewAs, $, $$, toast, sheet, confirmSheet, uid, nm, newMap, locateControl, fileUrl, uploadOrQueue, pickPhoto, pickPhotoGeo, GPS } from './core.js';
 import { inBlok } from './exif.js';
 import * as G from './logic.js';
@@ -902,6 +903,7 @@ window.addEventListener('hm:data', () => { if (!document.querySelector('.sheet,.
 document.addEventListener('visibilitychange', async () => { if (document.visibilityState === 'visible' && S.me) { try { await flush(); await loadAll(); if (!document.querySelector('.sheet,.scanner,input:focus')) route(); } catch (e) {} } });
 
 async function boot() {
+  try { pasangPindah(); } catch (e) {}
   try {
     if (/access_token=|error_code=/.test(location.hash)) {
       const h = location.hash; history.replaceState(null, '', location.pathname + location.search);

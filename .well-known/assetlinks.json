@@ -1,0 +1,8 @@
+[{
+  "relation": ["delegate_permission/common.handle_all_urls"],
+  "target": {
+    "namespace": "android_app",
+    "package_name": "id.hamparanmulya.reklamasi",
+    "sha256_cert_fingerprints": ["E6:95:4D:61:87:88:11:DB:21:EB:8C:1A:CA:C2:DF:A0:6F:82:BD:43:BF:A2:5E:E1:21:B6:C7:9E:AA:68:35:57"]
+  }
+}]
