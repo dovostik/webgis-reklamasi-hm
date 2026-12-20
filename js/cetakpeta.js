@@ -85,7 +85,7 @@ function compute() {
 export function renderCetakPeta(shell) {
   st = st || defaults();
   const PRE = [['mg-tanam', 'Mingguan · Penanaman'], ['mg-rawat', 'Mingguan · Perawatan'], ['bl-tanam', 'Bulanan · Penanaman'], ['bl-rawat', 'Bulanan · Perawatan'], ['bebas', 'Bebas pilih blok']];
-  const grp = [['bastl', 'BASTL 2026'], ['perawatan', 'Perawatan'], ['berhasil', 'Berhasil penilaian']];
+  const grp = [['bastl', 'BASTL (penanaman)'], ['perawatan', 'Perawatan'], ['berhasil', 'Berhasil penilaian']];
   shell('Cetak peta', 'Layout PT Hamparan Mulya', `<div class="stack">
     <div class="card stack noprint">
       <label class="f" for="cpP">Jenis peta<select id="cpP">${PRE.map(([k, l]) => `<option value="${k}" ${st.preset === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>
