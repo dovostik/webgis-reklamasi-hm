@@ -18,7 +18,7 @@ import { renderNursery, renderKirim, renderTampung, renderGudang, kembaliSheet, 
 import { renderBAList, renderBA, approvePeriode, approvePP, renderCetakTag } from './ba.js';
 import { renderMaster } from './master.js';
 import { renderOpname } from './opname.js';
-import { dashHtml, bindDash } from './dash.js';
+import { dashHtml, bindDash, tahunSel } from './dash.js';
 import { renderCetakPeta } from './cetakpeta.js';
 import { renderLaporan } from './laporan.js';
 import { hijauRows, hijauLast, orthoBelum, autoHijau, hijauRunning } from './hijau.js';
@@ -246,15 +246,15 @@ function renderBeranda() {
   const per = S.blok.filter(b => b.layer === 'perawatan' && seesBlok(b)), bs = S.blok.filter(b => b.layer === 'bastl' && seesBlok(b)), bh = S.blok.filter(b => b.layer === 'berhasil');
   const sum = a => a.reduce((s, b) => s + Number(b.ha), 0);
   const late = own === 'exdas' ? [] : per.filter(b => { const r = L.rotasiInfo(b); return r && !r.perk && r.dleft < 0; });
-  const done = S.periode.filter(p => p.status === 'selesai' && p.pct != null && mineP(p) && seesBlok(S.blokMap[p.blok_id]));
+  const thn = String(tahunSel()), done = S.periode.filter(p => p.status === 'selesai' && p.pct != null && mineP(p) && seesBlok(S.blokMap[p.blok_id]) && (G.tglWIB(p.approved_at || p.vendor_selesai_at || p.mulai_at || p.created_at) || '').slice(0, 4) === thn);
   const avg = done.length ? done.reduce((s, p) => s + Number(p.pct), 0) / done.length : null;
   const ready = L.readyStock(); const tr = Object.values(ready).reduce((a, b) => a + b, 0);
   const wait = S.periode.filter(p => p.status === 'menunggu_persetujuan' && mineP(p) && seesBlok(S.blokMap[p.blok_id]));
   const el = shell('Beranda', null, `<div class="stack">
     <div class="tiles">
       ${own !== 'exdas' ? `<div class="tile"><span>Luas dalam perawatan</span><b>${fmt(sum(per), 2)} Ha</b><span>${per.length} blok</span></div>` : ''}
-      ${own !== 'bumdes' ? `<div class="tile"><span>BASTL 2026</span><b>${fmt(sum(bs), 2)} Ha</b><span>${bs.length} petak</span></div>` : ''}
-      <div class="tile"><span>Rata-rata keberhasilan</span><b>${avg == null ? '–' : fmt(avg, 1) + '%'}</b><span>${done.length} BA keberhasilan</span></div>
+      ${own !== 'bumdes' ? `<div class="tile"><span>BASTL ${[...new Set(bs.map(b => b.tahun).filter(Boolean))].sort().join(' & ') || ''}</span><b>${fmt(sum(bs), 2)} Ha</b><span>${bs.length} petak</span></div>` : ''}
+      <div class="tile"><span>Rata-rata keberhasilan</span><b>${avg == null ? '–' : fmt(avg, 1) + '%'}</b><span>${done.length} BA keberhasilan ${thn}</span></div>
       ${own ? '' : `<div class="tile"><span>Bibit siap kirim</span><b>${fmt(tr)}</b><span>cukup umur di BST</span></div>`}
     </div>
     ${dashHtml(seesBlok, { tanam: own !== 'bumdes', rawat: own !== 'exdas', own, laporan: menuMore().includes('laporan') })}
@@ -307,7 +307,7 @@ function renderPeta() {
   // label nama blok permanen saat diperbesar
   const lblG = window.L.layerGroup(); vis.forEach(b => { const lp = G.labelPt(b.geom); if (lp) window.L.marker(lp, { interactive: false, keyboard: false, icon: window.L.divIcon({ className: 'blk-lbl sm', html: `<span>${esc(b.nama || G.blokName(b))}</span>`, iconSize: [0, 0] }) }).addTo(lblG); });
   const lblZ = () => { if (map.getZoom() >= 16) { if (!map.hasLayer(lblG)) lblG.addTo(map); } else if (map.hasLayer(lblG)) map.removeLayer(lblG); }; map.on('zoomend', lblZ); setTimeout(lblZ, 0);
-  const names = { berhasil: 'Reklamasi berhasil', perawatan: 'Perawatan BUMDES', bastl: 'BASTL 2026' };
+  const names = { berhasil: 'Reklamasi berhasil', perawatan: 'Perawatan BUMDES', bastl: 'BASTL (penanaman)' };
   const ov = {}; Object.entries(groups).forEach(([k, g]) => { g.addTo(map); ov[names[k]] = g; });
   const tg = window.L.layerGroup();
   S.tag.filter(t => t.lat && seesBlok(S.blokMap[t.blok_id]) && t.status !== 'closed').forEach(t => window.L.circleMarker([t.lat, t.lon], { radius: 5, color: '#fff', weight: 1, fillColor: t.sumber === 'gl' ? '#E0473B' : '#F2C230', fillOpacity: 1 }).on('click', () => tagSheet(t.id)).addTo(tg));
@@ -340,7 +340,7 @@ function hijauAuto() {
 }
 function showBlokSheet(id) {
   const b = S.blokMap[id]; const s = L.blokStatus(b);
-  sheet(`<div class="stack"><div class="row between"><div><div class="eyebrow">${b.layer === 'bastl' ? 'BASTL 2026 · ExDAS' : b.layer === 'perawatan' ? 'Perawatan · ' + esc(b.pit || '') : 'Reklamasi berhasil'}</div><h2>${esc(G.blokName(b))}</h2></div><span class="pill s-${s.k}">${esc(s.t)}</span></div>
+  sheet(`<div class="stack"><div class="row between"><div><div class="eyebrow">${b.layer === 'bastl' ? `BASTL ${b.tahun || ''} · ExDAS` : b.layer === 'perawatan' ? 'Perawatan · ' + esc(b.pit || '') : 'Reklamasi berhasil'}</div><h2>${esc(G.blokName(b))}</h2></div><span class="pill s-${s.k}">${esc(s.t)}</span></div>
     <dl class="kv"><dt>Luas</dt><dd>${fmt(b.ha, 2)} Ha</dd>${(pr => pr ? `<dt>Progres perawatan</dt><dd><b>${fmt(pr.pct, 0)}%</b> <small class="muted">${(pr.parts || []).length ? '(' + pr.parts.map(x => `${x.lbl} ${fmt(x.used, 1)}/${fmt(x.need, 1)} ${x.sat}`).join(' · ') + ')' : ''}</small></dd>` : '')(b.layer === 'perawatan' ? L.progresRawat(rotAktif(b)) : null)}${(pr => pr ? `<dt>Progres tanam</dt><dd><b>${fmt(pr.pct, 0)}%</b> <small class="muted">(${pr.selesai ? `selesai · ${fmt(pr.tot)} bibit` : `${fmt(pr.tot)}/${fmt(pr.target)} bibit`})</small></dd>` : '')(progresTanam(b))}${(h => h ? `<dt>% hijau</dt><dd>${fmt(h.pct, 1)}% <small class="muted">(${tgl(h.tanggal)})</small></dd>` : '')(hijauLast(b.id))}${b.kode_bastl ? `<dt>Kode BASTL</dt><dd>${esc(b.kode_bastl)}</dd>` : ''}${b.no_bastl ? `<dt>No. BASTL</dt><dd>${esc(b.no_bastl)}</dd>` : ''}${b.layer === 'berhasil' ? `<dt>Tahun reklamasi</dt><dd>${esc(b.tahun || '')}</dd>` : ''}</dl>
     <div class="grid2"><button class="btn ghost" data-close>Tutup</button>${b.layer !== 'berhasil' ? `<a class="btn" href="#blok/${esc(b.id)}">Buka blok</a>` : '<span></span>'}</div></div>`, (box, close) => { box.querySelectorAll('a').forEach(a => a.addEventListener('click', close)); });
 }
@@ -476,7 +476,7 @@ function renderBlok(id) {
   const matHtml = mats.length ? `<div class="sec"><h3>Material ke blok ini</h3><div class="chips">${mats.map(k => `<span class="chip">${esc(k.barang)} ${fmt(k.n, 1)} ${esc(S.barang.find(x => x.nama === k.barang)?.satuan || '')}${k.status === 'dikirim' ? ' · dalam pengiriman' : k.sisa_at ? (Number(k.sisa) ? ' · sisa ' + fmt(k.sisa, 1) + ' kembali' : ' · habis') : k.kembali_at ? ' · sisa ' + fmt(k.kembali, 1) + ' dikirim kembali' : ''}</span>`).join('')}</div>${mats.some(k => k.status === 'diterima' && !k.sisa_at && !k.kembali_at) && isRole('admin', 'owner', 'exdas', 'bumdes') ? '<button class="btn ghost block" id="kmBtn">Kembalikan sisa material ke gudang</button>' : ''}</div>` : '';
   const hist = plist.length ? `<div class="card stack"><h2>Riwayat pekerjaan</h2><div class="tbl"><table><thead><tr><th>Periode</th><th>Status</th><th class="r">Hasil</th><th>Tgl</th></tr></thead><tbody>${plist.slice().reverse().map(x => `<tr><td>${G.TIPE_LBL[x.tipe]}${x.tipe === 'rotasi' ? ' ' + x.nomor : ''}</td><td>${G.STATUS_LBL[x.status]}</td><td class="r">${x.pct != null ? fmt(x.pct, 2) + '%' : '–'}</td><td>${tgl(x.approved_at || x.vendor_selesai_at || x.mulai_at || x.created_at)}</td></tr>`).join('')}</tbody></table></div>${S.ba.filter(a => a.blok_id === id && seesBA(a)).map(a => `<a class="item" href="#ba/${a.id}"><div class="grow"><b>BA ${esc(a.jenis)} · ${esc(a.nomor)}</b><span>${tgl(a.created_at)}${a.scan_path ? ' · scan diunggah' : ''}</span></div></a>`).join('')}</div>` : '';
   shell(G.blokName(b), b.layer === 'bastl' ? 'BASTL · ' + (b.kode_bastl || '') : b.layer === 'perawatan' ? 'Perawatan BUMDES' : '', `<div class="stack">
-    <div class="card"><div class="row between"><div><div class="eyebrow">${b.layer === 'bastl' ? 'BASTL 2026 · ExDAS' : b.layer === 'perawatan' ? 'Perawatan · ' + esc(b.pit || '') : 'Berhasil penilaian'}</div><h1>${esc(G.blokName(b))}</h1></div><span class="pill s-${st.k}">${esc(st.t)}</span></div><div class="sec" style="border:0;margin:0">${info}</div>${need}${rawatHtml}${stokHtml}${matHtml}</div>
+    <div class="card"><div class="row between"><div><div class="eyebrow">${b.layer === 'bastl' ? `BASTL ${b.tahun || ''} · ExDAS` : b.layer === 'perawatan' ? 'Perawatan · ' + esc(b.pit || '') : 'Berhasil penilaian'}</div><h1>${esc(G.blokName(b))}</h1></div><span class="pill s-${st.k}">${esc(st.t)}</span></div><div class="sec" style="border:0;margin:0">${info}</div>${need}${rawatHtml}${stokHtml}${matHtml}</div>
     ${act}
     ${hijauBlokCard(b)}
     <div class="card stack"><div class="row between"><h2>Peta & tag</h2><span class="small muted">${tags.filter(t => t.status !== 'closed').length} terbuka · ${tags.length} total</span></div><div class="map short" id="bmap"></div><div class="legend"><span><i class="sw" style="background:#E0473B;border-radius:50%"></i>Tag GL mati</span><span><i class="sw" style="background:#F2C230;border-radius:50%"></i>Tag vendor mati</span><span><i class="sw" style="background:#4F86C6;border-radius:50%"></i>Disulam</span><span><i class="sw" style="background:#2F8A57;border-radius:50%"></i>Hidup / closed</span></div>

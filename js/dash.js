@@ -12,21 +12,32 @@ let mode = (() => { try { return localStorage.getItem('hm-dash') || 'bulan'; } c
 // minggu ke-n dihitung dari 1 Januari (minggu 1, Senin–Minggu); akhir tahun bisa minggu 53/54
 const dow = d => (new Date(d + 'T00:00:00Z').getUTCDay() + 6) % 7;
 export const mingguKe = d => { const j = d.slice(0, 4) + '-01-01'; return Math.floor((diffD(j, d) + dow(j)) / 7) + 1; };
-// pilihan periode: minggu ke-n / bulan ke-n tahun berjalan (null = yang sedang berjalan)
+// pilihan periode: minggu ke-n / bulan ke-n (null = yang sedang berjalan)
 let selW = null, selM = null;
+// tahun yang ditampilkan (null = tahun berjalan). Setiap tahun mulai dari nol; tahun lalu bisa dilihat kembali.
+const TAHUN_AWAL = 2026;
+let selY = null;
+const todayReal = () => day(new Date().toISOString());
+export const tahunNow = () => Number(todayReal().slice(0, 4));
+export const tahunSel = () => selY || tahunNow();
+export const daftarTahun = () => { const n = tahunNow(); return Array.from({ length: Math.max(1, n - TAHUN_AWAL + 1) }, (_, i) => n - i); };
+// "hari ini" untuk tahun terpilih: tahun lalu dianggap sampai 31 Desember
+const hariAcuan = () => { const y = tahunSel(), t = todayReal(); return y < tahunNow() ? `${y}-12-31` : t; };
+// blok penanaman (BASTL) milik tahun terpilih, termasuk yang sudah pindah ke perawatan setelah retensi
+export const bastlTahun = (y, sees = () => true) => S.blok.filter(b => (b.layer === 'bastl' || b.asal_bastl) && String(b.tahun || (G.tglWIB(b.created_at) || '').slice(0, 4)) === String(y) && sees(b));
 const sunday = d => addD(d, 6 - dow(d));
 function range(m, sel = {}) {
-  const today = day(new Date().toISOString()), [y, mo] = today.split('-').map(Number), jan1 = `${y}-01-01`, wkNow = mingguKe(today);
-  if (m === 'minggu') { const wk = Math.min(sel.w || wkNow, wkNow), s0 = addD(jan1, (wk - 1) * 7 - dow(jan1)), mon = s0, a = mon < jan1 ? jan1 : mon, e0 = sunday(a), b = e0 > today ? today : e0;
-    return { kind: 'minggu', a, b, lbl: wk === wkNow ? 'Minggu ini' : `Minggu ke-${wk}`, sub: `Minggu ke-${wk} · ${G.tgl(a)} – ${G.tgl(e0)}`, buckets: HARI.map((h, i) => ({ k: addD(mon, i), l: h })), key: d => d }; }
+  const today = hariAcuan(), [y, mo] = today.split('-').map(Number), jan1 = `${y}-01-01`, wkNow = mingguKe(today), lalu = y < tahunNow();
+  if (m === 'minggu') { const wk = Math.min(sel.w || wkNow, wkNow), s0 = addD(jan1, (wk - 1) * 7 - dow(jan1)), mon = s0, a = mon < jan1 ? jan1 : mon, e0 = sunday(a), e1 = e0.slice(0, 4) > String(y) ? `${y}-12-31` : e0, b = e1 > today ? today : e1;
+    return { kind: 'minggu', a, b, lbl: wk === wkNow && !lalu ? 'Minggu ini' : `Minggu ke-${wk} ${y}`, sub: `Minggu ke-${wk} · ${G.tgl(a)} – ${G.tgl(e0)}`, buckets: HARI.map((h, i) => ({ k: addD(mon, i), l: h })), key: d => d }; }
   if (m === 'bulan') { const bm = Math.min(sel.m || mo, mo), a = `${y}-${String(bm).padStart(2, '0')}-01`, end = new Date(Date.UTC(y, bm, 0)).toISOString().slice(0, 10), b = end > today ? today : end, w0 = mingguKe(a), w1 = mingguKe(b);
-    return { kind: 'bulan', a, b, lbl: bm === mo ? 'Bulan ini' : `${BLN[bm - 1]} ${y}`, sub: `${BLN[bm - 1]} ${y} · minggu ke-${w0}–${w1}`, buckets: Array.from({ length: w1 - w0 + 1 }, (_, i) => ({ k: w0 + i, l: 'Mg ' + (w0 + i) })), key: mingguKe }; }
-  return { kind: 'ytd', a: jan1, b: today, lbl: 'Year to date', sub: `1 Jan – ${G.tgl(today)} · s.d. minggu ke-${wkNow}`, buckets: BLN.slice(0, mo).map((l, i) => ({ k: i + 1, l })), key: d => Number(d.slice(5, 7)), monthly: true };
+    return { kind: 'bulan', a, b, lbl: bm === mo && !lalu ? 'Bulan ini' : `${BLN[bm - 1]} ${y}`, sub: `${BLN[bm - 1]} ${y} · minggu ke-${w0}–${w1}`, buckets: Array.from({ length: w1 - w0 + 1 }, (_, i) => ({ k: w0 + i, l: 'Mg ' + (w0 + i) })), key: mingguKe }; }
+  return { kind: 'ytd', a: jan1, b: today, lbl: lalu ? `Tahun ${y}` : 'Year to date', sub: lalu ? `1 Jan – 31 Des ${y} · minggu ke-1–${wkNow}` : `1 Jan – ${G.tgl(today)} · s.d. minggu ke-${wkNow}`, buckets: BLN.slice(0, mo).map((l, i) => ({ k: i + 1, l })), key: d => Number(d.slice(5, 7)), monthly: true };
 }
 function pilihan() {
-  const today = day(new Date().toISOString()), [y, mo] = today.split('-').map(Number), jan1 = `${y}-01-01`, wkNow = mingguKe(today);
-  if (mode === 'minggu') return `<select id="dmSel" aria-label="Pilih minggu">${Array.from({ length: wkNow }, (_, i) => wkNow - i).map(w => { const s0 = addD(jan1, (w - 1) * 7 - dow(jan1)), a = s0 < jan1 ? jan1 : s0; return `<option value="${w}" ${(selW || wkNow) === w ? 'selected' : ''}>Minggu ke-${w} · ${G.tgl(a)}${w === wkNow ? ' (ini)' : ''}</option>`; }).join('')}</select>`;
-  if (mode === 'bulan') return `<select id="dmSel" aria-label="Pilih bulan">${Array.from({ length: mo }, (_, i) => mo - i).map(m => `<option value="${m}" ${(selM || mo) === m ? 'selected' : ''}>${BLN[m - 1]} ${y}${m === mo ? ' (ini)' : ''}</option>`).join('')}</select>`;
+  const today = hariAcuan(), [y, mo] = today.split('-').map(Number), jan1 = `${y}-01-01`, wkNow = mingguKe(today), lalu = y < tahunNow();
+  if (mode === 'minggu') return `<select id="dmSel" aria-label="Pilih minggu">${Array.from({ length: wkNow }, (_, i) => wkNow - i).map(w => { const s0 = addD(jan1, (w - 1) * 7 - dow(jan1)), a = s0 < jan1 ? jan1 : s0; return `<option value="${w}" ${(selW || wkNow) === w ? 'selected' : ''}>Minggu ke-${w} · ${G.tgl(a)}${w === wkNow && !lalu ? ' (ini)' : ''}</option>`; }).join('')}</select>`;
+  if (mode === 'bulan') return `<select id="dmSel" aria-label="Pilih bulan">${Array.from({ length: mo }, (_, i) => mo - i).map(m => `<option value="${m}" ${(selM || mo) === m ? 'selected' : ''}>${BLN[m - 1]} ${y}${m === mo && !lalu ? ' (ini)' : ''}</option>`).join('')}</select>`;
   return '';
 }
 
@@ -41,11 +52,12 @@ function data(r, sees, own) {
   const ev = []; // {d, tipe, v}
   // penanaman (blok BASTL): hasil akhir tiap blok (luas ≤ luas blok; bibit setelah afkir/mati, atau angka BA PP)
   // dibagi pro rata ke hari penerimaan bibit (bibit diterima dianggap tertanam esok harinya)
-  const TH = {}; S.blok.filter(b => b.layer === 'bastl' && sees(b)).forEach(b => { const h = L.tanamHarian(b); if (!h) return; TH[b.id] = h;
+  const yr = r.b.slice(0, 4);
+  const TH = {}; S.blok.filter(b => (b.layer === 'bastl' || b.asal_bastl) && sees(b)).forEach(b => { const h = L.tanamHarian(b); if (!h) return; TH[b.id] = h;
     Object.entries(h.days).forEach(([d, x]) => { ev.push({ d, t: 'bibit', v: x.bibit, blok: b.id }); ev.push({ d, t: 'haT', v: x.ha, blok: b.id }); }); });
   // selesai penanaman & rotasi
   // realisasi perawatan bulanan (aktual dari laporan Compre) menggantikan catatan aplikasi untuk bulan yang sudah diisi
-  const yr = r.b.slice(0, 4), PB = own ? [] : (S.perawatan_bulanan || []).filter(x => String(x.tahun) === yr), manM = new Set(PB.filter(x => x.realisasi != null).map(x => Number(x.bulan)));
+  const PB = own ? [] : (S.perawatan_bulanan || []).filter(x => String(x.tahun) === yr), manM = new Set(PB.filter(x => x.realisasi != null).map(x => Number(x.bulan)));
   const isMan = d => d && d.slice(0, 4) === yr && manM.has(Number(d.slice(5, 7)));
   PB.filter(x => Number(x.realisasi) > 0).forEach(x => ev.push({ d: `${yr}-${String(x.bulan).padStart(2, '0')}-15`, t: 'rotHa', v: Number(x.realisasi), man: true }));
   S.periode.filter(p => p.vendor_selesai_at && ok(p.blok_id) && (!own || p.vendor === own) && !(p.tipe === 'rotasi' && isMan(day(p.vendor_selesai_at)))).forEach(p => ev.push({ d: day(p.vendor_selesai_at), t: p.tipe === 'cek1' ? 'tanamHa' : p.tipe === 'rotasi' ? 'rotHa' : 'retHa', v: Number(bl(p.blok_id).ha), p, blok: p.blok_id }));
@@ -68,9 +80,9 @@ function data(r, sees, own) {
   // rincian per blok untuk keterangan saat kursor di atas batang grafik
   const perBlok = (t, k) => { const m = new Map(); E.filter(e => e.t === t && r.key(e.d) === k).forEach(e => { const nm = e.blok ? G.blokName(bl(e.blok)) : 'Realisasi laporan Compre'; m.set(nm, (m.get(nm) || 0) + e.v); }); return [...m].filter(([, v]) => v > 0.0005).sort((a, b) => b[1] - a[1]); };
   const series = r.buckets.map(b => { const f = t => E.filter(e => e.t === t && r.key(e.d) === b.k).reduce((a, e) => a + e.v, 0); return { l: b.l, a: Math.max(0, f('haT')), b: f('rotHa'), r: r.monthly ? Number(PB.find(x => Number(x.bulan) === b.k)?.rencana || 0) : 0, aB: perBlok('haT', b.k), bB: perBlok('rotHa', b.k) }; });
-  const bs = S.blok.filter(b => b.layer === 'bastl' && sees(b)), bastlHa = bs.reduce((a, b) => a + Number(b.ha), 0);
-  const allHa = Object.values(TH).reduce((a, h) => a + h.area, 0);
-  return { bibit, haSetara: haT, hariTanam, tanamHa: sum('tanamHa'), rotHa: sum('rotHa'), rotN: E.filter(e => e.t === 'rotHa' && !e.man).length, manual: E.some(e => e.man), bulanN: Math.max(1, Number(r.b.slice(5, 7)) - (r.monthly ? 0 : Number(r.a.slice(5, 7)) - 1)), rencana: rencanaOf(r, PB), rencanaThn: PB.reduce((a, x) => a + Number(x.rencana || 0), 0), retHa: sum('retHa'),
+  const bs = bastlTahun(yr, sees), bastlHa = bs.reduce((a, b) => a + Number(b.ha), 0);
+  const allHa = bs.reduce((a, b) => a + (TH[b.id]?.area || 0), 0);
+  return { bibit, haSetara: haT, hariTanam, tanamHa: sum('tanamHa'), rotHa: sum('rotHa'), rotN: E.filter(e => e.t === 'rotHa' && !e.man).length, manual: E.some(e => e.man), bulanN: Math.max(1, Number(r.b.slice(5, 7)) - (r.monthly ? 0 : Number(r.a.slice(5, 7)) - 1)), rencana: rencanaOf(r, PB), rencanaThn: PB.reduce((a, x) => a + Number(x.rencana || 0), 0), tahun: yr, retHa: sum('retHa'),
     kohe: sum('m_kohe'), npk: sum('m_npk'), lcc: sum('m_lcc'), sesiN: ses.length, sesiHa: ses.reduce((a, e) => a + e.v, 0), jam, mati: sum('mati'), matiJalan, sulam: sum('sulam'),
     rotDur: rotDur.length ? rotDur.reduce((a, b) => a + b, 0) / rotDur.length : null, series, bastlHa, allSetara: allHa,
     perHa };
@@ -115,12 +127,16 @@ function pasangTip() {
 
 export const pngBtn = (name, lbl = 'PNG') => `<button type="button" class="pngbtn" data-png="${esc(name)}" aria-label="Unduh gambar PNG"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/></svg>${lbl}</button>`;
 export function dashFor(m, sees) { const r = range(m); return { r, d: data(r, sees) }; }
+// tab tahun: default tahun berjalan
+export const tahunTabs = (attr = 'data-dy') => { const ys = daftarTahun(); return `<div class="seg" role="tablist" aria-label="Tahun">${ys.map(y => `<button type="button" ${attr}="${y}" class="${tahunSel() === y ? 'on' : ''}" aria-pressed="${tahunSel() === y}">${y}${y === tahunNow() ? ' · berjalan' : ''}</button>`).join('')}</div>`; };
+export const pilihTahun = y => { y = Number(y); selY = y === tahunNow() ? null : y; selW = null; selM = null; };
 export const kv = rows => `<dl class="kv">${rows.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>`;
 export function dashHtml(sees, opts = {}) {
   const r = range(mode, { w: selW, m: selM }), d = data(r, sees, opts.own), tanam = opts.tanam !== false, rawat = opts.rawat !== false;
   const pct = d.bastlHa ? Math.min(100, d.allSetara / d.bastlHa * 100) : 0;
   return `<div class="card stack pngbox" id="dash"><div class="row between" style="align-items:flex-start"><div><h2 style="margin:0">Progres pekerjaan</h2><span class="small muted">${esc(r.sub)}</span></div><div class="row" style="gap:6px">${pngBtn('progres-' + mode)}${opts.laporan ? '<a class="pngbtn" href="#laporan">Laporan PDF</a>' : ''}</div></div>
-    <div class="seg" role="tablist">${[['minggu', 'Minggu'], ['bulan', 'Bulan'], ['ytd', 'YTD']].map(([k, l]) => `<button type="button" data-dm="${k}" class="${mode === k ? 'on' : ''}" aria-pressed="${mode === k}">${l}</button>`).join('')}</div>
+    ${tahunTabs()}
+    <div class="seg" role="tablist">${[['minggu', 'Minggu'], ['bulan', 'Bulan'], ['ytd', tahunSel() < tahunNow() ? 'Setahun' : 'YTD']].map(([k, l]) => `<button type="button" data-dm="${k}" class="${mode === k ? 'on' : ''}" aria-pressed="${mode === k}">${l}</button>`).join('')}</div>
     ${pilihan()}
     <div class="tiles">
       ${tanam ? `<div class="tile"><span>Penanaman</span><b>${fmt(d.haSetara, 2)} Ha</b><span>${fmt(d.bibit)} bibit tertanam</span></div>` : ''}
@@ -129,7 +145,7 @@ export function dashHtml(sees, opts = {}) {
       <div class="tile"><span>Penyulaman</span><b>${fmt(d.sulam)}</b><span>pohon disulam</span></div>
     </div>
     <div class="pngbox"><div class="row between"><b class="small">Grafik luasan · ${esc(r.lbl)}</b>${pngBtn('grafik-' + mode)}</div>${chart(d.series)}</div>
-    ${tanam && d.bastlHa ? `<div class="sec"><div class="row between small"><b>Progres BASTL 2026 (kumulatif)</b><span>${fmt(d.allSetara, 2)} / ${fmt(d.bastlHa, 2)} Ha · ${fmt(pct, 1)}%</span></div><div class="bar" style="margin-top:6px"><span style="width:${pct}%"></span></div></div>` : ''}
+    ${tanam && d.bastlHa ? `<div class="sec"><div class="row between small"><b>Progres BASTL ${d.tahun} (kumulatif)</b><span>${fmt(d.allSetara, 2)} / ${fmt(d.bastlHa, 2)} Ha · ${fmt(pct, 1)}%</span></div><div class="bar" style="margin-top:6px"><span style="width:${pct}%"></span></div></div>` : ''}
     <div class="sec pngbox"><div class="row between"><h3>Pemakaian bahan</h3>${pngBtn('bahan-' + mode)}</div>${kv([
       ...(tanam ? [['Pupuk kandang', `${fmt(d.kohe, 1)} sak · ${fmt(d.kohe * G.STD.kohe)} kg`], ['LCC', `${fmt(d.lcc, 1)} kg`]] : []),
       ['NPK', `${fmt(d.npk, 1)} kg`],
@@ -143,5 +159,6 @@ export function dashHtml(sees, opts = {}) {
 }
 export function bindDash(rerender) {
   const sl = $('#dmSel'); if (sl) sl.addEventListener('change', () => { if (mode === 'minggu') selW = +sl.value; else selM = +sl.value; rerender(); });
+  $$('[data-dy]').forEach(b => b.addEventListener('click', () => { pilihTahun(b.dataset.dy); rerender(); }));
   $$('[data-dm]').forEach(b => b.addEventListener('click', () => { mode = b.dataset.dm; try { localStorage.setItem('hm-dash', mode); } catch (e) {} rerender(); }));
 }

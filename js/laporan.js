@@ -1,7 +1,7 @@
 // Laporan lengkap (beberapa lembar A4, simpan sebagai PDF lewat dialog cetak): progres penanaman, perawatan,
 // pemakaian bahan, stok bibit nursery, stok gudang & alat. Setiap tabel/grafik bisa diunduh sebagai PNG.
 import { S, L, $, $$ } from './core.js';
-import { dashFor, chart, pngBtn } from './dash.js';
+import { dashFor, chart, pngBtn, tahunTabs, pilihTahun, bastlTahun } from './dash.js';
 import { hijauLast } from './hijau.js';
 import * as G from './logic.js';
 const { fmt, esc, tgl } = G;
@@ -25,7 +25,7 @@ function pageRingkas(r, d) {
       ['Perawatan rotasi (Ha)', fmt(d.rotHa, 2), d.rencana ? `rencana ${fmt(d.rencana, 2)} Ha · ${fmt(d.rotHa / d.rencana * 100)}%` : `${d.rotN} blok selesai`],
       ['Inspeksi (Ha)', fmt(d.sesiHa, 2), `${d.sesiN} sesi · ${fmt(d.mati)} tanaman mati ditemukan`],
       ['Penyulaman (pohon)', fmt(d.sulam), ''],
-      ['Progres BASTL 2026 kumulatif', `${fmt(pct, 1)}%`, `${fmt(d.allSetara, 2)} dari ${fmt(d.bastlHa, 2)} Ha`]]))}
+      [`Progres BASTL ${d.tahun} kumulatif`, `${fmt(pct, 1)}%`, `${fmt(d.allSetara, 2)} dari ${fmt(d.bastlHa, 2)} Ha`]]))}
     ${sec('grafik', '2. Grafik luasan', `<div class="lchart">${chart(d.series)}</div>`, 'Batang hijau: penanaman (Ha setara = bibit tertanam ÷ ' + fmt(G.STD.lubang) + ' pohon/Ha, maksimal seluas blok; koreksi afkir/mati dan BA PP dibagi pro rata ke hari penerimaan). Batang biru: perawatan (Ha rotasi). Garis putus-putus: rencana perawatan bulanan.')}
     ${sec('produktivitas', '3. Produktivitas', tbl([['Pekerjaan'], ['Nilai']], [
       ['Penanaman', d.hariTanam ? `${fmt(d.bibit / d.hariTanam)} pohon/hari · ${fmt(d.haSetara / d.hariTanam, 2)} Ha/hari` : '–'],
@@ -35,7 +35,7 @@ function pageRingkas(r, d) {
 
 function pageTanam(r) {
   const inR = x => x && x >= r.a && x <= r.b;
-  const rows = S.blok.filter(b => b.layer === 'bastl').sort((a, b) => G.blokName(a).localeCompare(G.blokName(b), 'id', { numeric: true })).map(b => {
+  const rows = bastlTahun(r.b.slice(0, 4)).sort((a, b) => G.blokName(a).localeCompare(G.blokName(b), 'id', { numeric: true })).map(b => {
     const ps = L.periodes(b.id).filter(p => p.tipe === 'cek1'), p = ps[ps.length - 1];
     const h = L.tanamHarian(b), net = h ? h.bibit : 0, setara = h ? h.area : 0, lebih = h ? h.lebih : 0;
     const netR = h ? Object.entries(h.days).filter(([d]) => inR(d)).reduce((a, [, x]) => a + x.bibit, 0) : 0;
@@ -43,7 +43,7 @@ function pageTanam(r) {
     return { b, p, net, netR, setara, pc, lebih };
   });
   const T = k => rows.reduce((a, x) => a + x[k], 0), luas = rows.reduce((a, x) => a + Number(x.b.ha || 0), 0);
-  return `<h4>Progres Penanaman (BASTL 2026 · ExDAS)</h4><p class="nomor">${esc(r.sub)}</p>
+  return `<h4>Progres Penanaman (BASTL ${r.b.slice(0, 4)} · ExDAS)</h4><p class="nomor">${esc(r.sub)}</p>
     ${sec('penanaman-per-blok', '4. Penanaman per blok', tbl([['No'], ['Blok'], ['Luas (Ha)', R], ['Status'], ['Mulai'], ['Selesai'], ['Tertanam periode ini', R], ['Tertanam kumulatif', R], ['Lebih / afkir', R], ['Ha setara', R], ['%', R]],
       rows.map((x, i) => [i + 1, esc(G.blokName(x.b)), fmt(x.b.ha, 2), esc(L.blokStatus(x.b).t), x.p?.mulai_at ? tgl(x.p.mulai_at) : '–', x.p?.vendor_selesai_at ? tgl(x.p.vendor_selesai_at) : '–', fmt(x.netR), fmt(x.net), x.lebih ? fmt(x.lebih) : '–', fmt(x.setara, 2), fmt(x.pc, 0) + '%']),
       ['', `Jumlah ${rows.length} blok`, fmt(luas, 2), '', '', '', fmt(T('netR')), fmt(T('net')), fmt(T('lebih')), fmt(T('setara'), 2), luas ? fmt(T('setara') / luas * 100, 0) + '%' : '']), 'Tertanam = bibit diterima (dianggap tertanam esok harinya) dikurangi kembali/afkir/mati; setelah BA Penyelesaian Pekerjaan memakai jumlah tertanam di BA. Lebih/afkir = bibit diterima yang tidak tertanam. Koreksi dibagi pro rata ke hari penerimaan.')}`;
@@ -102,10 +102,11 @@ export function renderLaporan(shell, seesBlok) {
   const { r, d } = dashFor(mode, seesBlok);
   const pages = [pageRingkas(r, d), pageTanam(r), pageRawat(r), pageBahan(r, d), pageStok()];
   shell('Laporan lengkap', r.sub, `<div class="stack">
-    <div class="card stack noprint"><div class="seg" role="tablist">${[['minggu', 'Minggu ini'], ['bulan', 'Bulan ini'], ['ytd', 'YTD']].map(([k, l]) => `<button type="button" data-lm="${k}" class="${mode === k ? 'on' : ''}">${l}</button>`).join('')}</div>
+    <div class="card stack noprint">${tahunTabs('data-ly')}<div class="seg" role="tablist">${[['minggu', 'Minggu ini'], ['bulan', 'Bulan ini'], ['ytd', 'YTD']].map(([k, l]) => `<button type="button" data-lm="${k}" class="${mode === k ? 'on' : ''}">${l}</button>`).join('')}</div>
       <button class="btn" id="lpPdf">Download laporan PDF (${pages.length} lembar)</button>
       <p class="note" style="margin:0">Di dialog cetak pilih <b>Simpan sebagai PDF</b>, kertas A4 tegak. Setiap tabel dan grafik juga bisa diunduh sebagai gambar lewat tombol <b>PNG</b>.</p></div>
     ${pages.map((p, i) => `<div class="doc lap">${kop(r, i + 1, pages.length)}${p}</div>`).join('')}</div>`);
+  $$('[data-ly]').forEach(b => b.addEventListener('click', () => { pilihTahun(b.dataset.ly); renderLaporan(shell, seesBlok); }));
   $$('[data-lm]').forEach(b => b.addEventListener('click', () => { mode = b.dataset.lm; renderLaporan(shell, seesBlok); }));
   $('#lpPdf').addEventListener('click', () => {
     const css = document.createElement('style'); css.textContent = '@page{size:A4 portrait;margin:10mm}'; document.head.appendChild(css);
