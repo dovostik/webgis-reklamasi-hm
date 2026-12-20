@@ -1,5 +1,5 @@
 // Pengajuan nursery yang menunggu persetujuan SPV atau Suptend sebelum stok berubah:
-// pindah paksa, catat mati/afkir, selisih hitung fisik, dan pinjam bedengan.
+// pindah paksa, catat mati/afkir, selisih hitung fisik, pinjam bedengan, campur jenis, dan bibit tanpa catatan asal.
 // Formulir nursery merekam perubahan (lot, lot_log, bedengan_pinjam) tanpa menjalankannya;
 // saat disetujui, server menjalankan rekaman itu sekaligus (rpc nursery_ajuan_setujui).
 import { S, ins, upd, $$, toast, sheet, uid, notify, loadAll } from './core.js';
@@ -8,7 +8,7 @@ import * as G from './logic.js';
 import { isRole } from './app.js';
 const { esc, tgl, jam } = G;
 const nmOf = id => S.profiles.find(p => p.id === id)?.nama || '';
-export const LBL = { paksa: 'Pindah paksa', mati: 'Mati / afkir', selisih: 'Selisih hitung', pinjam: 'Pinjam bedengan', campur: 'Campur jenis' };
+export const LBL = { paksa: 'Pindah paksa', mati: 'Mati / afkir', selisih: 'Selisih hitung', pinjam: 'Pinjam bedengan', campur: 'Campur jenis', tanpa_asal: 'Bibit tanpa catatan asal' };
 export const ajuan = () => S.nursery_ajuan || [];
 export const canSetuju = () => isRole('admin', 'spv', 'suptend');
 const canAju = () => isRole('admin', 'nursery', 'crew');
