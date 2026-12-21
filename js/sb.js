@@ -51,11 +51,12 @@ async function doRefresh() {
     return false;
   }
 }
+const PAGE = 1000;
 const enc = v => encodeURIComponent(v);
 function qs(q = {}) {
   const p = [];
   for (const [k, v] of Object.entries(q)) {
-    if (k === 'select' || k === 'order' || k === 'limit') p.push(k + '=' + enc(v));
+    if (k === 'select' || k === 'order' || k === 'limit' || k === 'offset') p.push(k + '=' + enc(v));
     else if (Array.isArray(v)) p.push(k + '=in.(' + v.map(x => '"' + String(x).replace(/"/g, '\\"') + '"').join(',') + ')');
     else if (v === null) p.push(k + '=is.null');
     else p.push(k + '=eq.' + enc(v));
@@ -91,7 +92,21 @@ const real = {
   async checkPassword(email, password) { await req('/auth/v1/token?grant_type=password', { method: 'POST', headers: { apikey: CONFIG.SUPABASE_ANON_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password }) }, false); },
   async logout() { try { await req('/auth/v1/logout', { method: 'POST', headers: hdr() }, false); } catch (e) {} saveSession(null); },
   async ensure() { if (!session) return null; if (session.expires_at && session.expires_at * 1000 < Date.now() + 60000) await refresh(); return session?.user || null; },
-  select(table, q = {}) { return req('/rest/v1/' + table + qs({ select: '*', ...q }), { headers: hdr() }); },
+  // Supabase membatasi 1000 baris per permintaan. Bila hasil penuh 1000, ambil ulang berhalaman (urut kunci utama)
+  // supaya tabel besar (tag, tag_event) termuat utuh. Tanpa ini, tag terbaru tidak terbaca di HP.
+  async select(table, q = {}) {
+    const first = await req('/rest/v1/' + table + qs({ select: '*', ...q }), { headers: hdr() });
+    if (q.limit || !Array.isArray(first) || first.length < PAGE) return first;
+    const pk = { jenis: 'kode', bedengan: 'kode', barang: 'nama', setting: 'k' }[table] || 'id';
+    const order = q.order ? q.order + ',' + pk + '.asc' : pk + '.asc';
+    const all = [];
+    for (let off = 0; ; off += PAGE) {
+      const rows = await req('/rest/v1/' + table + qs({ select: '*', ...q, order, limit: PAGE, offset: off }), { headers: hdr() });
+      all.push(...rows);
+      if (rows.length < PAGE) break;
+    }
+    return all;
+  },
   insert(table, rows) { return req('/rest/v1/' + table, { method: 'POST', headers: hdr({ 'Content-Type': 'application/json', Prefer: 'return=representation' }), body: JSON.stringify(rows) }); },
   del(table, match) { return req('/rest/v1/' + table + qs(match), { method: 'DELETE', headers: hdr({ Prefer: 'return=representation' }) }); },
   update(table, match, patch) { return req('/rest/v1/' + table + qs(match), { method: 'PATCH', headers: hdr({ 'Content-Type': 'application/json', Prefer: 'return=representation' }), body: JSON.stringify(patch) }); },
