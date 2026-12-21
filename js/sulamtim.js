@@ -20,10 +20,10 @@ export function sulamPanel(b, p) {
   const n = a => S.tag_event.filter(e => e.anggota_id === a.id && e.tipe === 'sulam').length;
   return `<div class="card stack" id="suBox"><h2>Tim sulam (tenaga harian)</h2>${t ? `
     <p class="small" style="margin:0">Tim aktif sejak ${G.tgl(t.mulai_at)} ${G.jam(t.mulai_at)}. Harian membuka aplikasi, menekan <b>Ikut tim</b> di layar login, lalu scan QR dari HP Anda. Setelah itu mereka scan tag di ajir untuk mencatat sulam.</p>
-    ${ag.length ? `<ul class="small" style="margin:0;padding-left:18px">${ag.map(a => `<li>${esc(a.nama)} · ${n(a)} tag${a.selesai_at ? ' · selesai' : ''}</li>`).join('')}</ul>` : '<p class="note" style="margin:0">Belum ada yang bergabung.</p>'}
+    ${ag.length ? `<ul class="small" style="margin:0;padding-left:18px">${ag.map(a => `<li>${esc(a.nama)} · ${n(a)} tag${a.selesai_at ? ' · selesai' : ''}${a.selesai_at && !n(a) ? ' · <b>0 tag, cek HP-nya</b>' : ''}</li>`).join('')}</ul>` : '<p class="note" style="margin:0">Belum ada yang bergabung.</p>'}
     <div class="grid2"><button class="btn" id="suQR">Tampilkan QR</button><button class="btn ghost" id="suRef">Muat ulang</button></div>
     <button class="btn ghost block" id="suTerima">Terima data anggota (scan QR)</button>
-    <p class="note" style="margin:0">Kalau HP harian tidak ada sinyal, mereka bisa menyerahkan datanya lewat QR. Scan di sini.</p>
+    <p class="note" style="margin:0">Kalau HP harian tidak ada sinyal, mereka menyerahkan datanya lewat QR. Scan di sini; tidak perlu sinyal di HP Anda, data terkirim otomatis nanti.${tqGet().length ? ` <b>${tqGet().length} data anggota menunggu terkirim dari HP ini.</b>` : ''}</p>
     <button class="btn ghost block" id="suStop">Tutup tim sulam</button>` : `
     <p class="small" style="margin:0">Buat tim supaya tenaga harian bisa ikut mencatat sulam di HP masing-masing tanpa akun, cukup dengan scan QR dari HP Anda. Aturannya sama dengan sulam di HP Anda: tag harus sudah dibuka GL, posisi dalam 15 m, jenis sesuai titik, stok bibit ada.</p>
     <button class="btn block" id="suStart">Mulai tim sulam</button>`}</div>`;
@@ -40,9 +40,22 @@ async function tampilQR(t, b) {
   });
 }
 
-// petugas: terima data anggota yang diserahkan lewat QR (HMT1), dikirim ke server dengan akun petugas
+// petugas: terima data anggota yang diserahkan lewat QR (HMT1). Boleh tanpa sinyal: disimpan di HP petugas, terkirim otomatis nanti
+const TQ = 'hm-sulam-terima';
+const tqGet = () => { try { return JSON.parse(localStorage.getItem(TQ) || '[]'); } catch (e) { return []; } };
+const tqSet = a => { try { localStorage.setItem(TQ, JSON.stringify(a)); } catch (e) {} };
+const kirimTerima = d => SB.rpc('sulam_terima', { p_tim: d.t, p_anggota: d.a, p_nama: d.nm, p_selesai: !!d.sel, p_items: d.it || [] });
+export async function flushTerima() {
+  const q = tqGet(); if (!q.length || !online()) return 0;
+  const sisa = []; let n = 0;
+  for (const d of q) { try { await kirimTerima(d); n++; } catch (e) { if (e.body?.code === 'P0001') toast(`Data ${d.nm} ditolak server: ${e.body?.message || e.message}`, 7000); else sisa.push(d); /* gangguan jaringan/login: simpan, coba lagi */ } }
+  tqSet(sisa); if (n) toast(`${n} data anggota yang tertunda sudah terkirim.`, 3500); return n;
+}
+if (typeof window !== 'undefined') {
+  window.addEventListener('online', () => { flushTerima(); });
+  setInterval(() => { if (tqGet().length) flushTerima(); }, 60000);
+}
 async function terimaAnggota(t, go) {
-  if (!online()) return toast('Butuh sinyal untuk memasukkan data ke server. Data tetap aman di HP anggota, coba lagi nanti.', 5000);
   const col = collector(); let res = null;
   for (;;) {
     const x = await scanQR(res ? `QR berikutnya (${res.got}/${res.n} diterima${res.missing?.length ? ', kurang ' + res.missing.join(', ') : ''})` : 'Scan QR data di HP anggota'); if (!x) return;
@@ -52,18 +65,21 @@ async function terimaAnggota(t, go) {
   }
   let d; try { d = await col.data(); } catch (e) { return toast('Data QR rusak. Ulangi dari awal.'); }
   if (d.t !== t.id) return toast('Data ini untuk tim sulam lain.', 4000);
+  const simpan = () => { const q = tqGet().filter(x => !(x.a === d.a && JSON.stringify(x.it) === JSON.stringify(d.it))); q.push(d); tqSet(q); toast(`Data ${d.nm} (${(d.it || []).length} catatan) tersimpan di HP ini dan terkirim otomatis saat ada sinyal.`, 6000); go(); };
+  if (!online()) return simpan();
   try {
-    const r = await SB.rpc('sulam_terima', { p_tim: t.id, p_anggota: d.a, p_nama: d.nm, p_selesai: !!d.sel, p_items: d.it || [] });
-    const h = r.hasil || [], ok = h.filter(x => x.ok !== false && x.pesan === undefined).length, bad = h.filter(x => x.ok === false);
+    const r = await kirimTerima(d);
+    const h = r.hasil || [], ok = h.filter(x => x.ok !== false).length, bad = h.filter(x => x.ok === false);
     const tagOf = c => (d.it || []).find(i => i.cid === c)?.tag || '';
     sheet(`<div class="stack"><h2>Data ${esc(r.nama)} diterima</h2><p style="margin:0"><b>${ok}</b> catatan masuk${bad.length ? `, <b>${bad.length}</b> ditolak` : ''}.</p>
       ${bad.length ? `<ul class="small" style="margin:0;padding-left:18px">${bad.slice(0, 20).map(x => `<li>${esc(tagOf(x.cid))} ${esc(x.pesan || '')}</li>`).join('')}</ul>` : ''}
       <button class="btn block" data-close>Tutup</button></div>`);
     try { await loadAll(); } catch (e) {} go();
-  } catch (e) { toast(errMsg(e), 6000); }
+  } catch (e) { if (e.net) return simpan(); toast(errMsg(e), 6000); }
 }
 
 export function bindSulam(root, b, p, refresh) {
+  flushTerima();
   const q = s => root.querySelector(s);
   const go = typeof refresh === 'function' ? refresh : () => {};
   const st = q('#suStart');
@@ -98,6 +114,11 @@ if (st && !st.log) { // data format lama (v154): antrean lama jadi riwayat
 }
 const save = () => { try { st ? localStorage.setItem(KEY, JSON.stringify(st)) : localStorage.removeItem(KEY); } catch (e) {} };
 export const adaSulam = () => !!st;
+try { navigator.storage?.persist?.(); } catch (e) {} // minta browser tidak menghapus data catatan otomatis
+if (typeof window !== 'undefined') {
+  const retry = () => { if (st && online() && antre().length) sync(true); };
+  window.addEventListener('online', retry); setInterval(retry, 45000);
+}
 let app = null, unsubGps = null, map = null, layer = null, syncP = null;
 const errMsg = e => e.net ? 'Belum ada sinyal.' : (e.body?.message || e.message || 'Gagal');
 const antre = () => (st?.log || []).filter(x => x.s === 'antre');
@@ -208,6 +229,8 @@ export function renderSulam(appEl) {
   $('#suQrData').addEventListener('click', qrSerah);
   const dn = $('#suDone'); if (dn) dn.addEventListener('click', async () => {
     if (!(await confirmSheet('Tandai bagian Anda selesai? Setelah ini tombol Scan tag disembunyikan. Catatan yang belum terkirim tetap aman dan bisa diserahkan lewat QR.', 'Selesai'))) return;
+    await sync(true);
+    if (antre().length && !st.diserahkan) return toast(`Masih ${antre().length} catatan belum sampai server. Tunggu sinyal, atau serahkan dulu ke petugas lewat QR, baru tekan selesai.`, 7000);
     st.selesai = Date.now(); save(); await sync(false); renderSulam();
   });
   $('#suOut').addEventListener('click', async () => {
