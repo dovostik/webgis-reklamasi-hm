@@ -40,3 +40,17 @@ export async function parseSesiQR(v) {
   return null;
 }
 export const isSesiQR = v => /^HMS[12]/.test(v || '');
+
+// QR umum berprefiks (mis. HMU2 untuk tim sulam): JSON dikompres deflate
+export async function encodeQR(prefix, obj) {
+  const raw = new TextEncoder().encode(JSON.stringify(obj));
+  try { return prefix + 'z' + b64(await pipe(raw, CompressionStream)); } catch (e) { return prefix + 'j' + b64(raw); }
+}
+export async function parseQR(prefix, v) {
+  try {
+    if (!v.startsWith(prefix)) return null; const body = v.slice(prefix.length);
+    if (body[0] === 'j') return JSON.parse(new TextDecoder().decode(unb64(body.slice(1))));
+    if (body[0] === 'z') return JSON.parse(new TextDecoder().decode(await pipe(unb64(body.slice(1)), DecompressionStream)));
+    return null;
+  } catch (e) { return null; }
+}

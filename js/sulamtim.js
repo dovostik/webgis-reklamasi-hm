@@ -4,11 +4,12 @@
 import { SB } from './sb.js';
 import { S, ins, upd, loadAll, $, toast, sheet, confirmSheet, GPS, dist, waitGPS, scanQR, newMap, locateControl, uid } from './core.js';
 import * as G from './logic.js';
+import { encodeParts, collector, encodeQR, parseQR } from './timqr.js';
 const { esc, fmt } = G;
 
 const online = () => navigator.onLine !== false;
 const QR_PREFIX = 'HMU1';
-export const isSulamQR = v => typeof v === 'string' && v.startsWith(QR_PREFIX + '|');
+export const isSulamQR = v => typeof v === 'string' && (v.startsWith(QR_PREFIX + '|') || v.startsWith('HMU2'));
 
 // ---------- sisi petugas vendor (login) ----------
 export const timAktif = (b, p) => (S.sulam_tim || []).find(t => t.blok_id === b.id && t.periode_id === p.id && !t.selesai_at) || null;
@@ -21,18 +22,45 @@ export function sulamPanel(b, p) {
     <p class="small" style="margin:0">Tim aktif sejak ${G.tgl(t.mulai_at)} ${G.jam(t.mulai_at)}. Harian membuka aplikasi, menekan <b>Ikut tim</b> di layar login, lalu scan QR dari HP Anda. Setelah itu mereka scan tag di ajir untuk mencatat sulam.</p>
     ${ag.length ? `<ul class="small" style="margin:0;padding-left:18px">${ag.map(a => `<li>${esc(a.nama)} · ${n(a)} tag${a.selesai_at ? ' · selesai' : ''}</li>`).join('')}</ul>` : '<p class="note" style="margin:0">Belum ada yang bergabung.</p>'}
     <div class="grid2"><button class="btn" id="suQR">Tampilkan QR</button><button class="btn ghost" id="suRef">Muat ulang</button></div>
+    <button class="btn ghost block" id="suTerima">Terima data anggota (scan QR)</button>
+    <p class="note" style="margin:0">Kalau HP harian tidak ada sinyal, mereka bisa menyerahkan datanya lewat QR. Scan di sini.</p>
     <button class="btn ghost block" id="suStop">Tutup tim sulam</button>` : `
     <p class="small" style="margin:0">Buat tim supaya tenaga harian bisa ikut mencatat sulam di HP masing-masing tanpa akun, cukup dengan scan QR dari HP Anda. Aturannya sama dengan sulam di HP Anda: tag harus sudah dibuka GL, posisi dalam 15 m, jenis sesuai titik, stok bibit ada.</p>
     <button class="btn block" id="suStart">Mulai tim sulam</button>`}</div>`;
 }
 
-function tampilQR(t, b) {
-  const txt = [QR_PREFIX, t.id, t.kode, G.blokName(b), S.me?.nama || ''].join('|');
-  sheet(`<div class="stack" style="text-align:center"><h2>QR tim sulam</h2><p class="small" style="margin:0">${esc(G.blokName(b))}. Minta harian scan QR ini dari layar login, tombol <b>Ikut tim</b>.</p>
-    <div id="suQrImg" style="display:flex;justify-content:center"></div><button class="btn ghost block" data-close>Tutup</button></div>`, box => {
+async function tampilQR(t, b) {
+  // QR berisi semua yang dibutuhkan harian untuk bergabung TANPA sinyal (seperti QR sesi GL)
+  const jenis = (S.jenis || []).filter(j => j.aktif !== false).map(j => [j.kode, j.nama]);
+  const txt = await encodeQR('HMU2', { t: t.id, k: t.kode, b: G.blokName(b), g: S.me?.nama || '', j: jenis });
+  sheet(`<div class="stack" style="text-align:center"><h2>QR tim sulam</h2><p class="small" style="margin:0">${esc(G.blokName(b))}. Minta harian scan QR ini dari layar login, tombol <b>Ikut tim</b>. Tidak perlu sinyal untuk bergabung.</p>
+    <div id="suQrImg" style="display:flex;justify-content:center;background:#fff;padding:10px;border-radius:10px"></div><button class="btn ghost block" data-close>Tutup</button></div>`, box => {
     const el = box.querySelector('#suQrImg');
-    try { new window.QRCode(el, { text: txt, width: 260, height: 260, correctLevel: window.QRCode.CorrectLevel.M }); } catch (e) { el.textContent = 'QR gagal dibuat.'; }
+    try { new window.QRCode(el, { text: txt, width: 300, height: 300, correctLevel: window.QRCode.CorrectLevel.L }); } catch (e) { el.textContent = 'QR gagal dibuat.'; }
   });
+}
+
+// petugas: terima data anggota yang diserahkan lewat QR (HMT1), dikirim ke server dengan akun petugas
+async function terimaAnggota(t, go) {
+  if (!online()) return toast('Butuh sinyal untuk memasukkan data ke server. Data tetap aman di HP anggota, coba lagi nanti.', 5000);
+  const col = collector(); let res = null;
+  for (;;) {
+    const x = await scanQR(res ? `QR berikutnya (${res.got}/${res.n} diterima${res.missing?.length ? ', kurang ' + res.missing.join(', ') : ''})` : 'Scan QR data di HP anggota'); if (!x) return;
+    if (!x.startsWith('HMT1')) { toast('Bukan QR data anggota.'); continue; }
+    const r = col.add(x); if (r.err) { toast(r.err, 3500); continue; }
+    res = r; if (r.done) break; toast(`QR ${r.got}/${r.n} diterima. Scan QR berikutnya.`, 1500);
+  }
+  let d; try { d = await col.data(); } catch (e) { return toast('Data QR rusak. Ulangi dari awal.'); }
+  if (d.t !== t.id) return toast('Data ini untuk tim sulam lain.', 4000);
+  try {
+    const r = await SB.rpc('sulam_terima', { p_tim: t.id, p_anggota: d.a, p_nama: d.nm, p_selesai: !!d.sel, p_items: d.it || [] });
+    const h = r.hasil || [], ok = h.filter(x => x.ok !== false && x.pesan === undefined).length, bad = h.filter(x => x.ok === false);
+    const tagOf = c => (d.it || []).find(i => i.cid === c)?.tag || '';
+    sheet(`<div class="stack"><h2>Data ${esc(r.nama)} diterima</h2><p style="margin:0"><b>${ok}</b> catatan masuk${bad.length ? `, <b>${bad.length}</b> ditolak` : ''}.</p>
+      ${bad.length ? `<ul class="small" style="margin:0;padding-left:18px">${bad.slice(0, 20).map(x => `<li>${esc(tagOf(x.cid))} ${esc(x.pesan || '')}</li>`).join('')}</ul>` : ''}
+      <button class="btn block" data-close>Tutup</button></div>`);
+    try { await loadAll(); } catch (e) {} go();
+  } catch (e) { toast(errMsg(e), 6000); }
 }
 
 export function bindSulam(root, b, p, refresh) {
@@ -44,9 +72,10 @@ export function bindSulam(root, b, p, refresh) {
     st.disabled = true;
     try {
       const row = { id: uid(), blok_id: b.id, periode_id: p.id, vendor: G.vendorOf(b), oleh: S.me.id, kode: uid().replace(/-/g, '').slice(0, 12) };
-      await ins('sulam_tim', row, { offline: false }); toast('Tim sulam dibuat.'); tampilQR(row, b); go();
+      await ins('sulam_tim', row, { offline: false }); toast('Tim sulam dibuat.'); await tampilQR(row, b); go();
     } catch (e) { st.disabled = false; toast(e.net ? 'Butuh sinyal.' : (e.body?.message || e.message), 5000); }
   });
+  const tm = q('#suTerima'); if (tm) tm.addEventListener('click', () => { const t = timAktif(b, p); if (t) terimaAnggota(t, go); });
   const qr = q('#suQR'); if (qr) qr.addEventListener('click', () => { const t = timAktif(b, p); if (t) tampilQR(t, b); });
   const rf = q('#suRef'); if (rf) rf.addEventListener('click', async () => { try { await loadAll(); go(); } catch (e) { toast('Belum bisa memuat. Cek sinyal.'); } });
   const sp = q('#suStop'); if (sp) sp.addEventListener('click', async () => {
@@ -57,99 +86,117 @@ export function bindSulam(root, b, p, refresh) {
   });
 }
 
-// ---------- sisi tenaga harian (tanpa login) ----------
+// ---------- sisi tenaga harian (tanpa login, boleh tanpa sinyal) ----------
+// Seperti tim inspeksi GL: bergabung lewat QR tanpa sinyal, SEMUA catatan disimpan permanen di HP (riwayat tidak dihapus),
+// terkirim otomatis bila ada sinyal, atau diserahkan ke petugas lewat QR bila tidak ada sinyal.
 const KEY = 'hm-sulam';
 let st = null; try { st = JSON.parse(localStorage.getItem(KEY) || 'null'); } catch (e) { st = null; }
 if (st && !st.tim) st = null;
+if (st && !st.log) { // data format lama (v154): antrean lama jadi riwayat
+  st.log = (st.q || []).map(i => ({ ...i, s: 'antre' })); delete st.q; delete st.gagal;
+  st.jenis = st.jenis || (st.paket?.jenis || []).map(j => [j.kode, j.nama]); st.blok = st.blok || st.paket?.blok?.nama; st.ketua = st.ketua || st.paket?.tim?.ketua;
+}
 const save = () => { try { st ? localStorage.setItem(KEY, JSON.stringify(st)) : localStorage.removeItem(KEY); } catch (e) {} };
 export const adaSulam = () => !!st;
-let app = null, unsubGps = null, syncing = false, map = null, layer = null;
-const errMsg = e => e.net ? 'Butuh sinyal.' : (e.body?.message || e.message || 'Gagal');
+let app = null, unsubGps = null, map = null, layer = null, syncP = null;
+const errMsg = e => e.net ? 'Belum ada sinyal.' : (e.body?.message || e.message || 'Gagal');
+const antre = () => (st?.log || []).filter(x => x.s === 'antre');
+const jenisList = () => (st?.paket?.jenis?.length ? st.paket.jenis.map(j => [j.kode, j.nama]) : st?.jenis) || [];
+const jenisNama = k => (jenisList().find(j => j[0] === k) || [])[1] || k;
+const stok = () => st?.paket?.stok || {};
+const tagList = () => st?.paket?.tag || [];
 
 export async function mulaiSulam(appEl, v) {
-  app = appEl;
-  const [, tim, kode, blok, ketua] = String(v).split('|');
+  app = appEl; let tim, kode, blok, ketua, jenis = [];
+  if (v.startsWith('HMU2')) { const d = await parseQR('HMU2', v); if (!d) return toast('QR tim sulam rusak. Minta petugas menampilkan QR lagi.', 4500); tim = d.t; kode = d.k; blok = d.b; ketua = d.g; jenis = d.j || []; }
+  else { [, tim, kode, blok, ketua] = String(v).split('|'); }
   if (!tim || !kode) return toast('QR tim sulam tidak terbaca. Minta petugas menampilkan QR lagi.', 4500);
-  const nama = await new Promise(res => sheet(`<form class="stack" id="suJn"><h2>Ikut tim sulam</h2><p class="small" style="margin:0">${esc(blok || 'Blok')}${ketua ? ' · petugas ' + esc(ketua) : ''}. Tanpa login. Butuh sinyal saat bergabung.</p>
+  const nama = await new Promise(res => sheet(`<form class="stack" id="suJn"><h2>Ikut tim sulam</h2><p class="small" style="margin:0">${esc(blok || 'Blok')}${ketua ? ' · petugas ' + esc(ketua) : ''}. Tanpa login. ${jenis.length ? 'Tidak perlu sinyal.' : 'Butuh sinyal saat bergabung.'}</p>
     <label class="f" for="suJnN">Nama Anda<input id="suJnN" value="${esc(localStorage.getItem('hm-nama-anggota') || '')}" autocomplete="name" required></label>
     <div class="grid2"><button type="button" class="btn ghost" data-close>Batal</button><button class="btn" type="submit">Gabung</button></div></form>`, (box, close) => {
     box.querySelector('[data-close]').addEventListener('click', () => res(null));
     box.querySelector('#suJn').addEventListener('submit', e => { e.preventDefault(); const n = box.querySelector('#suJnN').value.trim(); if (!n) return; close(); res(n); });
   }));
   if (!nama) return;
-  try {
-    const r = await SB.rpc('sulam_gabung', { p_tim: tim, p_kode: kode, p_nama: nama, p_id: uid() });
-    st = { tim, kode, aid: r.anggota_id, tok: r.token, nama, paket: r.paket, q: [], gagal: [], jumlah: 0 }; save();
-    try { localStorage.setItem('hm-nama-anggota', nama); } catch (e) {}
-    toast('Bergabung. Scan tag di ajir untuk mencatat sulam.', 3500); renderSulam(appEl);
-  } catch (e) { toast(errMsg(e), 6000); }
+  if (!jenis.length && !online()) return toast('QR lama ini butuh sinyal untuk bergabung. Minta petugas menampilkan QR terbaru.', 5000);
+  st = { tim, kode, aid: uid(), tok: null, nama, blok, ketua, jenis, paket: null, log: [], selesai: null, selesaiOk: false, diserahkan: null }; save();
+  try { localStorage.setItem('hm-nama-anggota', nama); } catch (e) {}
+  toast('Bergabung. Scan tag di ajir untuk mencatat sulam.', 3500); renderSulam(appEl);
 }
 
-async function sync(quiet = true) {
-  if (!st || syncing || !online()) return false;
-  syncing = true;
+// satu proses sinkron pada satu waktu; pemanggil menunggu hasilnya (tidak lagi dilewati diam-diam)
+function sync(quiet = true) { if (!syncP) syncP = run(quiet).finally(() => { syncP = null; if (app && document.getElementById('suMap')) paint(); }); return syncP; }
+async function run(quiet) {
+  if (!st) return false;
+  if (!online()) { if (!quiet) toast(`Belum ada sinyal. ${antre().length} catatan aman di HP.`, 4000); return false; }
   try {
-    if (st.q.length) {
-      const r = await SB.rpc('sulam_kirim', { p_anggota: st.aid, p_token: st.tok, p_items: st.q });
-      const sent = new Set((r || []).map(x => x.cid));
-      const bad = (r || []).filter(x => x.ok === false).map(x => ({ ...x, tag: st.q.find(i => i.cid === x.cid)?.tag }));
-      st.q = st.q.filter(x => !sent.has(x.cid));
-      if (bad.length) { st.gagal = [...(st.gagal || []), ...bad].slice(-30); if (!quiet) toast(bad.map(x => `${x.tag || ''} ${x.pesan}`).join('; '), 6000); }
+    if (!st.tok) { const r = await SB.rpc('sulam_gabung', { p_tim: st.tim, p_kode: st.kode, p_nama: st.nama, p_id: st.aid }); st.tok = r.token; st.paket = r.paket; save(); }
+    for (;;) {
+      const batch = antre().slice(0, 40); if (!batch.length) break;
+      const items = batch.map(x => ({ cid: x.cid, kind: 'sulam', tag: x.tag, jenis: x.jenis, lon: x.lon, lat: x.lat, acc: x.acc, client_at: x.client_at }));
+      const r = await SB.rpc('sulam_kirim', { p_anggota: st.aid, p_token: st.tok, p_items: items });
+      const by = new Map((r || []).map(x => [x.cid, x]));
+      batch.forEach(x => { const h = by.get(x.cid); if (!h) return; x.s = h.ok === false ? 'tolak' : 'ok'; x.pesan = h.pesan || null; }); save();
+      if (!(r || []).length) break;
     }
-    const p = await SB.rpc('sulam_paket', { p_anggota: st.aid, p_token: st.tok });
-    st.paket = p; st.jumlah = p.jumlah_saya || 0; save();
-    if (!quiet) toast(st.q.length ? `Masih ${st.q.length} catatan antre.` : 'Data diperbarui.');
+    if (st.selesai && !st.selesaiOk) { await SB.rpc('sulam_kirim', { p_anggota: st.aid, p_token: st.tok, p_items: [{ cid: 'sel-' + st.aid, kind: 'selesai' }] }); st.selesaiOk = true; save(); }
+    st.paket = await SB.rpc('sulam_paket', { p_anggota: st.aid, p_token: st.tok });
+    // status lokal yang belum sampai server tetap ditampilkan sebagai sudah disulam di HP ini
+    save();
+    if (!quiet) toast(antre().length ? `Masih ${antre().length} catatan antre.` : 'Semua catatan sudah terkirim.', 3000);
     return true;
   } catch (e) {
-    if (!quiet) toast(errMsg(e), 5000);
-    if (/tidak berlaku/i.test(e.body?.message || e.message || '')) { st = null; save(); toast('Akses tim tidak berlaku lagi. Scan ulang QR dari petugas.', 6000); location.reload(); }
+    const m = e.body?.message || e.message || '';
+    if (/ditutup|tidak ditemukan/i.test(m)) { st.ditutup = true; save(); if (!quiet) toast('Tim sulam sudah ditutup petugas. Serahkan data lewat QR ke petugas.', 6000); }
+    else if (/tidak berlaku|QR sudah/i.test(m)) { st.tok = null; save(); if (!quiet) toast(m, 6000); }
+    else if (!quiet) toast(errMsg(e) + (e.net ? ` ${antre().length} catatan aman di HP.` : ''), 5000);
     return false;
-  } finally { syncing = false; if (app && document.getElementById('suMap')) paint(); }
+  }
 }
 
-const tagList = () => st?.paket?.tag || [];
-const stok = () => st?.paket?.stok || {};
-const jenisNama = k => (st?.paket?.jenis || []).find(j => j.kode === k)?.nama || k;
+const tagStatus = id => { const l = (st.log || []).find(x => x.tag === id && x.s !== 'tolak'); return l ? 'disulam' : null; };
 
 function paint() {
   if (!st) return;
-  const tg = tagList(), mati = tg.filter(t => t.status === 'mati'), ok = mati.filter(t => t.ok), sul = tg.filter(t => t.status === 'disulam');
   const el = id => document.getElementById(id);
-  if (el('suN')) el('suN').textContent = st.jumlah + st.q.length;
-  if (el('suQ')) el('suQ').textContent = st.q.length ? `${st.q.length} antre` : 'terkirim';
-  if (el('suSisa')) el('suSisa').textContent = `${ok.length} siap disulam · ${mati.length - ok.length} menunggu · ${sul.length} sudah`;
-  if (el('suStok')) el('suStok').innerHTML = Object.keys(stok()).length ? Object.entries(stok()).map(([k, n]) => `<span class="chip">${esc(jenisNama(k))} ${fmt(n)}</span>`).join('') : '<span class="note">Stok bibit di blok kosong.</span>';
+  const tg = tagList(), mati = tg.filter(t => t.status === 'mati' && !tagStatus(t.id)), ok = mati.filter(t => t.ok);
+  const nOk = (st.log || []).filter(x => x.s === 'ok').length, nA = antre().length, nT = (st.log || []).filter(x => x.s === 'tolak').length;
+  if (el('suN')) el('suN').textContent = (st.log || []).filter(x => x.s !== 'tolak').length;
+  if (el('suQ')) el('suQ').textContent = `${nOk} terkirim${nA ? ' · ' + nA + ' antre' : ''}${nT ? ' · ' + nT + ' ditolak' : ''}`;
+  if (el('suSisa')) el('suSisa').textContent = tg.length ? `${ok.length} siap disulam · ${mati.length - ok.length} menunggu` : 'Daftar tag diunduh saat ada sinyal';
+  if (el('suWarn')) { el('suWarn').style.display = nA ? '' : 'none'; el('suWarn').innerHTML = nA ? `<b>${nA} catatan belum sampai server.</b> Aman di HP ini. Kirim otomatis saat ada sinyal, atau serahkan ke petugas lewat QR.` : ''; }
+  if (el('suHist')) el('suHist').innerHTML = (st.log || []).slice().reverse().slice(0, 40).map(x => `<li>${esc(x.tag)} · ${esc(jenisNama(x.jenis))} · ${x.s === 'ok' ? 'terkirim' : x.s === 'antre' ? '<b>antre</b>' : '<b style="color:var(--bad)">ditolak: ' + esc(x.pesan || '') + '</b>'}</li>`).join('') || '<li class="muted">Belum ada catatan.</li>';
   if (map && layer) {
     layer.clearLayers();
-    tg.filter(t => t.lat).forEach(t => window.L.circleMarker([t.lat, t.lon], { radius: 6, color: '#fff', weight: 1, fillOpacity: .95, fillColor: t.status === 'disulam' ? '#4F86C6' : t.ok ? '#E0473B' : '#9AA5A0' }).addTo(layer));
+    tg.filter(t => t.lat).forEach(t => { const mine = tagStatus(t.id); window.L.circleMarker([t.lat, t.lon], { radius: 6, color: '#fff', weight: 1, fillOpacity: .95, fillColor: (t.status === 'disulam' || mine) ? '#4F86C6' : t.ok ? '#E0473B' : '#9AA5A0' }).addTo(layer); });
   }
 }
 
 export function renderSulam(appEl) {
   app = appEl || app; if (!st) return;
-  const pk = st.paket || {};
-  const done = !!pk.saya?.selesai_at, tutup = !!pk.tim?.selesai_at;
+  const pk = st.paket || {}, done = !!st.selesai, tutup = !!pk.tim?.selesai_at || !!st.ditutup;
   app.className = '';
   app.innerHTML = `<main style="max-width:560px;padding-top:calc(14px + env(safe-area-inset-top,0px))"><div class="stack">
-    <div class="card stack"><h1 style="margin:0">Sulam · ${esc(pk.blok?.nama || 'Blok')}</h1>
-      <p class="small muted" style="margin:2px 0 0">Petugas ${esc(pk.tim?.ketua || '–')} · Anda: <b>${esc(st.nama)}</b> · tanpa login</p></div>
-    ${tutup ? '<div class="alert warn">Tim sulam sudah ditutup petugas. Catatan baru tidak bisa dikirim.</div>' : ''}
-    ${!pk.terbuka && !tutup ? '<div class="alert warn">Sesi inspeksi GL masih terbuka. Sulam bisa dicatat setelah GL menutup sesi.</div>' : ''}
+    <div class="card stack"><h1 style="margin:0">Sulam · ${esc(pk.blok?.nama || st.blok || 'Blok')}</h1>
+      <p class="small muted" style="margin:2px 0 0">Petugas ${esc(pk.tim?.ketua || st.ketua || '–')} · Anda: <b>${esc(st.nama)}</b> · tanpa login</p></div>
+    ${tutup ? '<div class="alert warn">Tim sulam sudah ditutup petugas. Catatan yang belum terkirim: serahkan ke petugas lewat QR.</div>' : ''}
+    ${pk.terbuka === false && !tutup ? '<div class="alert warn">Sesi inspeksi GL masih terbuka. Sulam bisa dicatat setelah GL menutup sesi.</div>' : ''}
     ${done ? '<div class="alert ok">Bagian Anda sudah ditandai selesai.</div>' : ''}
+    <div class="alert warn" id="suWarn" style="display:none"></div>
     <div class="card"><div class="row between"><span class="gps" id="suAcc">± – m</span><span class="small muted" id="suSisa"></span></div><p class="note" id="suMsg" style="margin:6px 0 0">Posisi HP dicek saat mencatat: harus dalam 15 m dari titik tag.</p></div>
-    ${!done && !tutup ? '<button class="btn big block" id="suScan">Scan tag</button>' : ''}
-    <div class="tiles"><div class="tile"><span>Sulam saya</span><b id="suN">0</b><span id="suQ"></span></div><div class="tile"><span>Stok bibit blok</span><div class="chips" id="suStok"></div></div></div>
-    <div class="map short" id="suMap"></div>
-    <p class="small muted" style="margin:0"><span style="color:#E0473B">●</span> siap disulam · <span style="color:#9AA5A0">●</span> menunggu · <span style="color:#4F86C6">●</span> sudah disulam</p>
-    ${(st.gagal || []).length ? `<div class="card stack"><h2>Ditolak server</h2><ul class="small" style="margin:0;padding-left:18px">${st.gagal.slice(-8).reverse().map(g => `<li>${esc(g.tag || '')} ${esc(g.pesan || '')}</li>`).join('')}</ul></div>` : ''}
-    <button class="btn ghost block" id="suSync">Muat ulang data</button>
-    ${!done && !tutup ? '<button class="btn ghost block" id="suDone">Bagian saya selesai</button>' : ''}
+    ${!done ? '<button class="btn big block" id="suScan">Scan tag</button>' : ''}
+    <div class="tiles"><div class="tile"><span>Sulam saya</span><b id="suN">0</b><span id="suQ"></span></div>${Object.keys(stok()).length ? '<div class="tile"><span>Stok bibit blok</span><div class="chips" id="suStok"></div></div>' : ''}</div>
+    ${pk.blok?.geom ? '<div class="map short" id="suMap"></div><p class="small muted" style="margin:0"><span style="color:#E0473B">●</span> siap disulam · <span style="color:#9AA5A0">●</span> menunggu · <span style="color:#4F86C6">●</span> sudah disulam</p>' : '<div id="suMap" style="display:none"></div>'}
+    <div class="card stack"><h2>Catatan saya</h2><ul class="small" id="suHist" style="margin:0;padding-left:18px"></ul></div>
+    <button class="btn block" id="suQrData">Serahkan data ke petugas (QR)</button>
+    <button class="btn ghost block" id="suSync">Kirim sekarang / muat ulang</button>
+    ${!done ? '<button class="btn ghost block" id="suDone">Bagian saya selesai</button>' : ''}
     <button class="btn ghost block" id="suOut">Keluar dari mode tim</button>
   </div></main>`;
-  map = newMap($('#suMap')); layer = window.L.layerGroup().addTo(map);
-  const geom = pk.blok?.geom;
-  if (geom) { const gj = window.L.geoJSON(geom, { style: { color: '#fff', weight: 2, fillOpacity: .08 } }).addTo(map); map.fitBounds(gj.getBounds(), { padding: [10, 10] }); }
-  locateControl(map); paint();
+  map = null; layer = null;
+  if (pk.blok?.geom) { map = newMap($('#suMap')); layer = window.L.layerGroup().addTo(map); const gj = window.L.geoJSON(pk.blok.geom, { style: { color: '#fff', weight: 2, fillOpacity: .08 } }).addTo(map); map.fitBounds(gj.getBounds(), { padding: [10, 10] }); locateControl(map); }
+  paint();
+  const sk = document.getElementById('suStok'); if (sk) sk.innerHTML = Object.entries(stok()).map(([k, n]) => `<span class="chip">${esc(jenisNama(k))} ${fmt(n)}</span>`).join('');
   if (unsubGps) unsubGps();
   unsubGps = GPS.sub(pos => {
     const a = document.getElementById('suAcc'); if (!a) { unsubGps && unsubGps(); return; }
@@ -157,36 +204,63 @@ export function renderSulam(appEl) {
     a.textContent = '± ' + pos.acc.toFixed(1) + ' m'; a.style.color = pos.acc <= 6 ? 'var(--ok)' : pos.acc <= 15 ? 'var(--warn)' : 'var(--bad)';
   });
   const sc = $('#suScan'); if (sc) sc.addEventListener('click', scanTag);
-  $('#suSync').addEventListener('click', () => sync(false));
+  $('#suSync').addEventListener('click', async () => { await sync(false); renderSulam(); });
+  $('#suQrData').addEventListener('click', qrSerah);
   const dn = $('#suDone'); if (dn) dn.addEventListener('click', async () => {
-    if (!(await confirmSheet('Tandai bagian Anda selesai? Setelah ini Anda tidak bisa mencatat sulam lagi.', 'Selesai'))) return;
-    try { await sync(true); await SB.rpc('sulam_kirim', { p_anggota: st.aid, p_token: st.tok, p_items: [{ cid: uid(), kind: 'selesai' }] }); await sync(true); renderSulam(); }
-    catch (e) { toast(errMsg(e), 5000); }
+    if (!(await confirmSheet('Tandai bagian Anda selesai? Setelah ini tombol Scan tag disembunyikan. Catatan yang belum terkirim tetap aman dan bisa diserahkan lewat QR.', 'Selesai'))) return;
+    st.selesai = Date.now(); save(); await sync(false); renderSulam();
   });
   $('#suOut').addEventListener('click', async () => {
-    const msg = st.q.length ? `Masih ${st.q.length} catatan belum terkirim dan akan hilang. Keluar?` : 'Keluar dari mode tim di HP ini?';
-    if (!(await confirmSheet(msg, 'Keluar', true))) return;
+    await sync(true);
+    const n = antre().length;
+    if (n && !st.diserahkan) { if (!(await confirmSheet(`Ada ${n} catatan yang belum sampai server dan belum diserahkan ke petugas. Data ini akan hilang. Tetap keluar?`, 'Keluar', true))) return; }
+    else if (!(await confirmSheet('Keluar dari mode tim di HP ini? Semua catatan yang terkirim sudah aman di server.', 'Keluar'))) return;
     st = null; save(); if (unsubGps) unsubGps(); location.reload();
   });
-  sync(true);
+  sync(true).then(() => { if (document.getElementById('suMap') && !map && st?.paket?.blok?.geom) renderSulam(); });
 }
 
+// ---------- serah terima ke petugas lewat QR (tanpa sinyal) ----------
+async function qrSerah() {
+  const items = antre().map(x => ({ cid: x.cid, kind: 'sulam', tag: x.tag, jenis: x.jenis, lon: +(+x.lon).toFixed(6), lat: +(+x.lat).toFixed(6), acc: x.acc, client_at: x.client_at }));
+  if (!items.length && !st.selesai) return toast('Tidak ada catatan yang perlu diserahkan. Semua sudah terkirim.', 3500);
+  const parts = await encodeParts({ v: 1, t: st.tim, a: st.aid, nm: st.nama, sel: !!st.selesai, it: items }); let i = 0, auto = true, tmr = null;
+  sheet(`<div class="stack" style="align-items:center;text-align:center"><h2>QR data untuk petugas</h2><p class="small" style="margin:0">Di HP petugas: buka blok → kartu Tim sulam → <b>Terima data anggota (scan QR)</b>, lalu scan ${parts.length > 1 ? `<b>${parts.length} QR</b> ini satu per satu` : 'QR ini'}.</p>
+    <div id="tqS" style="background:#fff;padding:10px;border-radius:10px"></div><b id="tqI"></b>
+    ${parts.length > 1 ? '<div class="grid2" style="width:100%"><button class="btn ghost" id="tqP">‹ Sebelumnya</button><button class="btn ghost" id="tqN">Berikutnya ›</button></div>' : ''}
+    <p class="small muted" style="margin:0">${items.length} catatan sulam</p>
+    <button class="btn block" id="tqOk">${st.diserahkan ? 'Sudah discan petugas' : 'Petugas sudah men-scan semua QR'}</button><button class="btn ghost block" data-close>Tutup</button></div>`, (box, close) => {
+    const draw = () => { const el = box.querySelector('#tqS'); if (!el) return clearInterval(tmr); el.innerHTML = ''; new window.QRCode(el, { text: parts[i], width: 280, height: 280, correctLevel: window.QRCode.CorrectLevel.L }); box.querySelector('#tqI').textContent = parts.length > 1 ? `QR ${i + 1} dari ${parts.length}` : ''; };
+    draw();
+    if (parts.length > 1) {
+      tmr = setInterval(() => { if (!auto) return; i = (i + 1) % parts.length; draw(); }, 2500);
+      box.querySelector('#tqP').addEventListener('click', () => { auto = false; i = (i - 1 + parts.length) % parts.length; draw(); });
+      box.querySelector('#tqN').addEventListener('click', () => { auto = false; i = (i + 1) % parts.length; draw(); });
+    }
+    box.querySelector('#tqOk').addEventListener('click', () => { st.diserahkan = Date.now(); save(); clearInterval(tmr); close(); toast('Tercatat sudah diserahkan ke petugas.', 3500); });
+    box.querySelector('[data-close]').addEventListener('click', () => clearInterval(tmr));
+  });
+}
+
+// ---------- scan & catat ----------
 async function scanTag() {
   const id = await scanQR('Scan tag di ajir'); if (!id) return;
   if (/^HM[KSTU][12]/.test(id)) return toast('Itu QR sesi/data, bukan tag ajir.');
   const pk = st.paket || {};
-  if (pk.tim?.selesai_at) return toast('Tim sulam sudah ditutup petugas.');
-  if (!pk.terbuka) return toast('Sesi inspeksi GL masih terbuka. Sulam belum bisa dicatat.', 4500);
+  const prev = (st.log || []).find(x => x.tag === id && x.s !== 'tolak');
+  if (prev) return toast(`Tag ${id} sudah Anda catat${prev.s === 'antre' ? ' (menunggu terkirim)' : ''}.`);
   const t = tagList().find(x => x.id === id);
-  if (!t) return toast(`Tag ${id} tidak ada di daftar tag blok ini. Tekan "Muat ulang data" lalu scan lagi. Pastikan blok dan tag benar.`, 6000);
-  if (t.status === 'disulam' || st.q.some(x => x.tag === id)) return toast(`Tag ${id} sudah disulam.`);
-  if (!t.ok) return toast(`Tag ${id} belum bisa disulam saat ini.`, 4500);
-  const opts = (t.boleh || []).slice().sort((a, b) => ((stok()[b] > 0) - (stok()[a] > 0)) || jenisNama(a).localeCompare(jenisNama(b)));
-  if (!opts.length) return toast('Semua jenis bibit sudah pernah mati di titik ini. Hubungi petugas.', 5000);
+  if (pk.terbuka === false) return toast('Sesi inspeksi GL masih terbuka. Sulam belum bisa dicatat.', 4500);
+  if (tagList().length && !t) return toast(`Tag ${id} tidak ada di daftar tag mati blok ini. Tekan "Kirim sekarang / muat ulang" lalu scan lagi.`, 6000);
+  if (t && t.status === 'disulam') return toast(`Tag ${id} sudah disulam.`);
+  if (t && !t.ok) return toast(`Tag ${id} belum bisa disulam saat ini.`, 4500);
+  const base = t ? (t.boleh || []).map(k => [k, jenisNama(k)]) : jenisList();
+  const opts = base.slice().sort((a, b) => ((stok()[b[0]] > 0) - (stok()[a[0]] > 0)) || String(a[1]).localeCompare(String(b[1])));
+  if (!opts.length) return toast(t ? 'Semua jenis bibit sudah pernah mati di titik ini. Hubungi petugas.' : 'Daftar jenis bibit kosong. Minta petugas menampilkan QR terbaru.', 5000);
   sheet(`<div class="stack"><div class="row between"><span class="tagid" style="font-size:16px">${esc(id)}</span><span class="pill s-bad">Mati</span></div>
-    <label class="f" for="suJ">Jenis yang disulam <small>semua jenis, kecuali yang sudah mati di titik ini</small><select id="suJ">${opts.map(k => `<option value="${esc(k)}">${esc(jenisNama(k))}${stok()[k] > 0 ? ' (stok ' + fmt(stok()[k]) + ')' : ''}</option>`).join('')}</select></label>
+    <label class="f" for="suJ">Jenis yang disulam <small>semua jenis${t ? ', kecuali yang sudah mati di titik ini' : ''}</small><select id="suJ">${opts.map(([k, n]) => `<option value="${esc(k)}">${esc(n)}${stok()[k] > 0 ? ' (stok ' + fmt(stok()[k]) + ')' : ''}</option>`).join('')}</select></label>
     <button class="btn block" id="suOk">Tandai sudah disulam</button>
-    <p class="note">Posisi HP dicek: harus dalam 15 m${t.low_acc ? ' + ' + fmt(t.acc) + ' m (akurasi awal rendah)' : ''} dari titik tag.</p>
+    <p class="note">Posisi HP dicek: harus dalam 15 m dari titik tag${t?.low_acc ? ' + ' + fmt(t.acc) + ' m (akurasi awal rendah)' : ''}. ${t ? '' : 'Titik tag diperiksa server saat data terkirim.'}</p>
     <button class="btn ghost block" data-close>Batal</button></div>`, (box, close) => {
     box.querySelector('#suOk').addEventListener('click', async ev => {
       const btn = ev.currentTarget; btn.disabled = true;
@@ -194,24 +268,17 @@ async function scanTag() {
         const jenis = box.querySelector('#suJ').value;
         let pos = GPS.pos && Date.now() - GPS.pos.t < 20000 && GPS.pos.acc <= 15 ? GPS.pos : null;
         if (!pos) { pos = await waitGPS(15, 'Cek posisi di titik tag'); if (!pos) { btn.disabled = false; return; } }
-        if (t.lat) { const d = dist({ lat: t.lat, lon: t.lon }, pos), lim = 15 + (t.low_acc ? Number(t.acc || 0) : 0); if (d > lim) { btn.disabled = false; return toast(`Posisi Anda ${fmt(d)} m dari titik tag (batas ${fmt(lim)} m). Dekati ajir lalu scan lagi.`, 4500); } }
-        const it = { cid: uid(), kind: 'sulam', tag: id, jenis, lon: pos.lon, lat: pos.lat, acc: pos.acc, client_at: new Date().toISOString() };
-        close();
-        if (!online()) { st.q.push(it); t.status = 'disulam'; save(); toast(`${id} dicatat di HP, terkirim saat ada sinyal.`); return paint(); }
-        try {
-          const r = (await SB.rpc('sulam_kirim', { p_anggota: st.aid, p_token: st.tok, p_items: [it] }))[0];
-          if (r?.ok) { t.status = 'disulam'; if (st.paket.stok[jenis] > 0) st.paket.stok[jenis]--; st.jumlah++; save(); toast(`${id} disulam ${jenisNama(jenis)}.`); }
-          else { st.gagal = [...(st.gagal || []), { tag: id, pesan: r?.pesan || 'Ditolak' }].slice(-30); save(); toast(r?.pesan || 'Ditolak server', 6000); }
-        } catch (e) {
-          if (e.net) { st.q.push(it); t.status = 'disulam'; save(); toast(`${id} dicatat di HP, terkirim saat ada sinyal.`); } else toast(errMsg(e), 6000);
-        }
-        paint(); sync(true);
+        if (t?.lat) { const d = dist({ lat: t.lat, lon: t.lon }, pos), lim = 15 + (t.low_acc ? Number(t.acc || 0) : 0); if (d > lim) { btn.disabled = false; return toast(`Posisi Anda ${fmt(d)} m dari titik tag (batas ${fmt(lim)} m). Dekati ajir lalu scan lagi.`, 4500); } }
+        // simpan dulu di HP (permanen), baru kirim
+        st.log.push({ cid: uid(), tag: id, jenis, lon: pos.lon, lat: pos.lat, acc: pos.acc, client_at: new Date().toISOString(), s: 'antre' }); save();
+        close(); toast(`${id} dicatat: ${jenisNama(jenis)}.`, 2500); paint();
+        if (online()) sync(true).then(() => { const h = st.log.find(x => x.tag === id && x.s === 'tolak'); if (h) toast(`${id} ditolak server: ${h.pesan}`, 7000); });
       } catch (e) { btn.disabled = false; toast(errMsg(e)); }
     });
   });
 }
 
-// satu pintu untuk tombol "Ikut tim" di layar login: QR sulam (HMU1) atau QR inspeksi GL (HMS)
+// satu pintu untuk tombol "Ikut tim" di layar login: QR sulam (HMU) atau QR inspeksi GL (HMS)
 export async function mulaiTim(appEl) {
   const v = await scanQR('Scan QR tim dari HP GL atau petugas vendor'); if (!v) return;
   if (isSulamQR(v)) return mulaiSulam(appEl, v);
