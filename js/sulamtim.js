@@ -181,10 +181,10 @@ async function scanTag() {
   if (!t) return toast(`Tag ${id} tidak ada di daftar tag blok ini. Tekan "Muat ulang data" lalu scan lagi. Pastikan blok dan tag benar.`, 6000);
   if (t.status === 'disulam' || st.q.some(x => x.tag === id)) return toast(`Tag ${id} sudah disulam.`);
   if (!t.ok) return toast(`Tag ${id} belum bisa disulam saat ini.`, 4500);
-  const opts = (t.boleh || []).filter(k => (stok()[k] || 0) > 0);
-  if (!opts.length) return toast('Tidak ada bibit yang cocok untuk titik ini di stok blok.', 5000);
+  const opts = (t.boleh || []).slice().sort((a, b) => ((stok()[b] > 0) - (stok()[a] > 0)) || jenisNama(a).localeCompare(jenisNama(b)));
+  if (!opts.length) return toast('Semua jenis bibit sudah pernah mati di titik ini. Hubungi petugas.', 5000);
   sheet(`<div class="stack"><div class="row between"><span class="tagid" style="font-size:16px">${esc(id)}</span><span class="pill s-bad">Mati</span></div>
-    <label class="f" for="suJ">Jenis yang disulam <small>dari stok bibit blok ini</small><select id="suJ">${opts.map(k => `<option value="${esc(k)}">${esc(jenisNama(k))} (${fmt(stok()[k])})</option>`).join('')}</select></label>
+    <label class="f" for="suJ">Jenis yang disulam <small>semua jenis, kecuali yang sudah mati di titik ini</small><select id="suJ">${opts.map(k => `<option value="${esc(k)}">${esc(jenisNama(k))}${stok()[k] > 0 ? ' (stok ' + fmt(stok()[k]) + ')' : ''}</option>`).join('')}</select></label>
     <button class="btn block" id="suOk">Tandai sudah disulam</button>
     <p class="note">Posisi HP dicek: harus dalam 15 m${t.low_acc ? ' + ' + fmt(t.acc) + ' m (akurasi awal rendah)' : ''} dari titik tag.</p>
     <button class="btn ghost block" data-close>Batal</button></div>`, (box, close) => {
@@ -200,7 +200,7 @@ async function scanTag() {
         if (!online()) { st.q.push(it); t.status = 'disulam'; save(); toast(`${id} dicatat di HP, terkirim saat ada sinyal.`); return paint(); }
         try {
           const r = (await SB.rpc('sulam_kirim', { p_anggota: st.aid, p_token: st.tok, p_items: [it] }))[0];
-          if (r?.ok) { t.status = 'disulam'; st.paket.stok[jenis] = (st.paket.stok[jenis] || 1) - 1; st.jumlah++; save(); toast(`${id} disulam ${jenisNama(jenis)}.`); }
+          if (r?.ok) { t.status = 'disulam'; if (st.paket.stok[jenis] > 0) st.paket.stok[jenis]--; st.jumlah++; save(); toast(`${id} disulam ${jenisNama(jenis)}.`); }
           else { st.gagal = [...(st.gagal || []), { tag: id, pesan: r?.pesan || 'Ditolak' }].slice(-30); save(); toast(r?.pesan || 'Ditolak server', 6000); }
         } catch (e) {
           if (e.net) { st.q.push(it); t.status = 'disulam'; save(); toast(`${id} dicatat di HP, terkirim saat ada sinyal.`); } else toast(errMsg(e), 6000);

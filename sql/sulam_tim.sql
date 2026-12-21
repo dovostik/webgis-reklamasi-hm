@@ -51,13 +51,12 @@ returns jsonb language sql stable security definer set search_path = public as $
       - coalesce((select n from tam where tam.jenis = jj.jenis), 0) - coalesce((select n from kem where kem.jenis = jj.jenis), 0) v from jj) z
 $$;
 
--- jenis yang boleh untuk satu titik (sama dengan L.allowed)
+-- jenis yang boleh untuk satu titik: semua jenis aktif kecuali yang sudah mati di titik itu (stok dan kondisi tidak membatasi)
 create or replace function public.sulam__boleh(p_tag text)
 returns text[] language sql stable security definer set search_path = public as $$
   select coalesce(array_agg(j.kode order by j.nama), '{}') from jenis j, tag t
   where t.id = p_tag and j.aktif is not false
     and not exists (select 1 from tag_event e where e.tag_id = t.id and e.tipe = 'mati' and e.jenis = j.kode)
-    and case t.kondisi when 'tergenang' then j.tergenang is true when 'berpasir' then j.berpasir is true when 'ob' then j.ob is true else true end
 $$;
 
 -- apakah tag ini boleh disulam sekarang (sama dengan vendorOk di aplikasi)
@@ -135,7 +134,6 @@ begin
         elsif t.status = 'disulam' then res := jsonb_build_object('ok', false, 'pesan', 'Tag ' || t.id || ' sudah disulam');
         elsif not sulam__ok(t, p) then res := jsonb_build_object('ok', false, 'pesan', 'Tag ini belum bisa disulam (status ' || t.status || ', periode ' || p.status || ')');
         elsif not (v_jenis = any (sulam__boleh(t.id))) then res := jsonb_build_object('ok', false, 'pesan', 'Jenis itu tidak boleh untuk titik ini');
-        elsif coalesce((sulam__stok(m.blok_id)->>v_jenis)::int, 0) <= 0 then res := jsonb_build_object('ok', false, 'pesan', 'Stok bibit jenis itu di blok habis');
         elsif la is null or lo is null then res := jsonb_build_object('ok', false, 'pesan', 'Posisi GPS belum ada');
         else
           if t.lat is not null then
