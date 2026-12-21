@@ -18,9 +18,9 @@ const online = () => navigator.onLine !== false;
 let app = null, unsubGps = null, timer = null, syncing = false;
 
 // ---------- gabung (tanpa sinyal) ----------
-export async function mulaiTamu(appEl) {
+export async function mulaiTamu(appEl, pre) {
   app = appEl;
-  const v = await scanQR('Scan QR "Tambah anggota" di HP GL'); if (!v) return;
+  const v = pre || await scanQR('Scan QR "Tambah anggota" di HP GL'); if (!v) return;
   if (!isSesiQR(v)) return toast('Ini bukan QR tim inspeksi. Minta GL membuka sesi lalu tekan "Tambah anggota (QR)".', 4500);
   const q = await parseSesiQR(v); if (!q || !q.s || !q.k) return toast('QR sesi tidak terbaca. Minta GL menampilkan QR lagi.');
   const nama = await new Promise(res => sheet(`<form class="stack" id="tjn"><h2>Ikut inspeksi GL</h2><p class="small" style="margin:0">${esc(q.b || 'Blok')}${q.g ? ' · ketua ' + esc(q.g) : ''}${q.z ? ' · jalur ' + q.z : ''}. Tanpa login dan tanpa sinyal. Nama Anda tercatat di setiap tag yang Anda nilai.</p>

@@ -11,6 +11,7 @@ import { pasangPindah } from './pindah.js';
 import { S, L, loadAll, derive, ins, upd, flush, pending, outboxGagal, kirimUlangGagal, netState, isOnline, notify, viewing, setViewAs, $, $$, toast, sheet, confirmSheet, uid, nm, newMap, locateControl, fileUrl, uploadOrQueue, pickPhoto, pickPhotoGeo, GPS } from './core.js';
 import { inBlok } from './exif.js';
 import * as G from './logic.js';
+import { sulamPanel, bindSulam } from './sulamtim.js';
 import { downloadTiles, tileList, tileInfo, tileJob, canInstall, isInstalled, promptInstall, persist, loadOrtho, ORTHO, SLOTS, orthoKey } from './offline.js';
 import { tokenGet, tokenSet, checkToken, uploadOrtho, jobStatus, lastJob } from './ortho-up.js';
 import { renderSesi, openScan, tagSheet, vendorNewTag } from './field.js';
@@ -114,7 +115,7 @@ function renderLogin(msg = '') {
       <p class="err" id="lerr" ${msg ? '' : 'hidden'}>${esc(msg)}</p>
       <button class="btn block" type="submit">Masuk</button>
       <button type="button" class="btn ghost block" id="lForgot">Lupa kata sandi?</button></form>
-    <div class="card stack"><h2 style="margin:0">Tim inspeksi lapangan</h2><p class="small" style="margin:0">Crew yang ikut inspeksi GL tidak perlu login. Scan QR "Tambah anggota" yang ditampilkan di HP GL.</p><button type="button" class="btn block" id="lTim">Ikut inspeksi GL (scan QR)</button></div>
+    <div class="card stack"><h2 style="margin:0">Tim lapangan</h2><p class="small" style="margin:0">Tenaga harian yang membantu inspeksi GL atau penyulaman vendor tidak perlu login. Scan QR yang ditampilkan di HP GL (inspeksi) atau HP petugas vendor (sulam). Satu tombol untuk keduanya. Scan QR "Tambah anggota" yang ditampilkan di HP GL.</p><button type="button" class="btn block" id="lTim">Ikut tim (scan QR)</button></div>
     <p class="small muted" style="text-align:center;margin:0"><span id="appV"></span> · <a href="#" id="lUpd">Perbarui aplikasi</a></p>
     ${demo ? `<div class="card stack"><h3>Mode demo</h3><p class="note">Data hanya tersimpan di HP ini. Pilih akun:</p><div class="list">${demoUsers.map(p => `<button class="item" data-demo="${esc(p.email)}" style="text-align:left;font:inherit;width:100%"><div class="grow"><b>${esc(p.nama)}</b><span>${esc(G.ROLE_LBL[p.role])}</span></div></button>`).join('')}</div></div>` : ''}
   </div></main>`;
@@ -126,7 +127,7 @@ function renderLogin(msg = '') {
   });
   $$('[data-demo]').forEach(b => b.addEventListener('click', async () => { await SB.login(b.dataset.demo, ''); await boot(); }));
   $('#lForgot').addEventListener('click', () => forgotSheet($('#le').value.trim()));
-  $('#lTim').addEventListener('click', async () => { const m = await import('./tamu.js'); m.mulaiTamu(app); });
+  $('#lTim').addEventListener('click', async () => { const sm = await import('./sulamtim.js'); sm.mulaiTim(app); });
   appVersi(); $('#lUpd').addEventListener('click', e => { e.preventDefault(); perbaruiApp(); });
 }
 const APP_URL = () => location.origin + location.pathname;
@@ -371,6 +372,7 @@ function renderBlok(id) {
       const no = L.selesai(id, 'rotasi').length + 1;
       act += `<div class="card stack"><h2>Rotasi perawatan ${no}</h2><p class="small" style="margin:0">Jadwal: ${tgl(ri?.next)} · kegiatan ${ri?.kegiatan || '–'} + NPK ${G.STD.npkRawatG} g/pohon (${fmt(G.needs(b.ha).npkRawat, 1)} kg) + sulam.</p>${rotStart ? '<button class="btn block" id="vStart">Mulai perawatan</button>' : '<p class="note" style="margin:0">Rotasi dibuka oleh SPV atau Suptend. Pekerjaan dimulai setelah blok dibuka.</p>'}</div>`;
     }
+    if (p && (p.status === 'sulam_gl' || (p.status === 'pelaksanaan' && p.tipe !== 'cek1'))) act += sulamPanel(b, p);
     if (p && p.status === 'pelaksanaan') {
       if (p.tipe === 'cek1') {
         const tot = Object.values(stok).reduce((a, x) => a + x, 0), mjalan = (S.kirim_mat || []).filter(k => k.blok_id === b.id && k.status === 'dikirim').length;
@@ -505,6 +507,7 @@ function renderBlok(id) {
   $$('[data-tag]').forEach(a => a.addEventListener('click', e => { e.preventDefault(); tagSheet(a.dataset.tag); }));
   // aksi
   const on = (sel, fn) => { const x = $(sel); if (x) x.addEventListener('click', async () => { x.disabled = true; try { await fn(); } catch (e) { toast(e.message); } finally { x.disabled = false; } }); };
+  if (p && $('#suBox')) bindSulam($('#suBox'), b, p, () => route());
   on('#bStart', async () => {
     if (!(await confirmSheet(`Mulai penanaman ${esc(b.nama)} (${fmt(b.ha, 2)} Ha)? Permintaan ${fmt(n.pio + n.sis)} bibit dikirim ke nursery.`, 'Mulai'))) return;
     await ins('minta', { id: uid(), blok_id: id, tipe: 'tanam', pio: n.pio, sis: n.sis });
@@ -912,7 +915,7 @@ async function boot() {
     }
     const u = await SB.ensure();
     await loadOrtho();
-    if (!u) { const tm = await import('./tamu.js'); if (tm.adaTamu()) return tm.renderTamu(app); if (SB.mode === 'demo') await loadAll().catch(() => {}); return renderLogin(); }
+    if (!u) { const sm = await import('./sulamtim.js'); if (sm.adaSulam()) return sm.renderSulam(app); const tm = await import('./tamu.js'); if (tm.adaTamu()) return tm.renderTamu(app); if (SB.mode === 'demo') await loadAll().catch(() => {}); return renderLogin(); }
     await loadAll();
     if (!S.me) { const u = SB.user() || {}; const dbg = SB.debug ? await SB.debug().catch(e => e.message) : ''; return renderLogin(`Akun Anda belum terdaftar di aplikasi. Hubungi administrator. [cek: ${u.email || '-'} · id ${String(u.id || '-').slice(0, 8)} · profil terbaca ${S.profiles.length} · blok terbaca ${S.blok.length} · ${dbg}]`); }
     route(); flush(); persist(); setTimeout(hijauAuto, 6000);

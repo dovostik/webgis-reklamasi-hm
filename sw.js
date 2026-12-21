@@ -1,7 +1,7 @@
 // Service worker: simpan kerangka aplikasi agar bisa dibuka tanpa sinyal.
-const V = 'hm-v153';
+const V = 'hm-v154';
 const CORE = ['./', 'config.js', 'manifest.webmanifest', 'css/app.css',
-  'js/app.js', 'js/pindah.js', 'js/core.js', 'js/sb.js', 'js/logic.js', 'js/field.js', 'js/tamu.js', 'js/timqr.js', 'js/nursery.js', 'js/ba.js', 'js/offline.js', 'js/master.js', 'js/ortho-up.js', 'js/beli.js', 'js/denah.js', 'js/exif.js', 'js/opname.js', 'js/dash.js', 'js/cetakpeta.js', 'js/laporan.js', 'js/hijau.js', 'js/paksa.js', 'js/ajuan.js', 'js/paket.js', 'js/kirimselesai.js', 'js/bayar.js', 'js/vendor.js', 'js/aturan.js', 'js/upah.js', 'js/slipcetak.js',
+  'js/app.js', 'js/pindah.js', 'js/core.js', 'js/sb.js', 'js/logic.js', 'js/field.js', 'js/tamu.js', 'js/timqr.js', 'js/sulamtim.js', 'js/nursery.js', 'js/ba.js', 'js/offline.js', 'js/master.js', 'js/ortho-up.js', 'js/beli.js', 'js/denah.js', 'js/exif.js', 'js/opname.js', 'js/dash.js', 'js/cetakpeta.js', 'js/laporan.js', 'js/hijau.js', 'js/paksa.js', 'js/ajuan.js', 'js/paket.js', 'js/kirimselesai.js', 'js/bayar.js', 'js/vendor.js', 'js/aturan.js', 'js/upah.js', 'js/slipcetak.js',
   'lib/leaflet/leaflet.js', 'lib/leaflet/leaflet.css', 'lib/jsQR.js', 'lib/html2canvas.min.js', 'lib/jspdf.umd.min.js', 'js/taglabel.js', 'lib/qrcode.min.js',
   'img/logo.svg', 'img/mark.svg', 'img/icon-192.png', 'img/icon-512.png'];
 // Cloudflare Pages mengalihkan /index.html → / (308). Jawaban hasil pengalihan tidak boleh dipakai untuk membuka halaman
