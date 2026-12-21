@@ -374,7 +374,7 @@ export function openScan(shell) {
     if (t) { if (!seesBlok(S.blokMap[t.blok_id])) return toast('Tag ini bukan bagian pekerjaan akun Anda.'); return tagSheet(id, null, () => openScan(shell)); }
     if (isRole('exdas') || isRole('bumdes') || isRole('admin')) {
       const cands = S.blok.filter(b => seesBlok(b) && b.layer !== 'berhasil').map(b => ({ b, p: L.aktif(b.id) })).filter(x => x.p && x.p.status === 'pelaksanaan' && x.p.tipe !== 'cek1');
-      if (!cands.length) return toast('Tag baru hanya bisa dipasang saat perawatan atau retensi sedang berjalan.');
+      if (!cands.length) return toast(`Tag ${id} tidak ditemukan di data HP Anda. Pastikan ada sinyal lalu scan ulang. Tag baru hanya bisa dipasang saat perawatan atau retensi sedang berjalan.`, 5000);
       const pick = cands.length === 1 ? cands[0] : await new Promise(res => sheet(`<div class="stack"><h2>Tag ${esc(id)} untuk blok mana?</h2><div class="list">${cands.map((c, i) => `<button class="item" data-i="${i}" style="font:inherit;text-align:left;width:100%"><div class="grow"><b>${esc(G.blokName(c.b))}</b><span>${G.TIPE_LBL[c.p.tipe]}</span></div></button>`).join('')}</div><button class="btn ghost" data-close>Batal</button></div>`, (box, close) => { box.querySelectorAll('[data-i]').forEach(x => x.addEventListener('click', () => { close(); res(cands[+x.dataset.i]); })); box.querySelector('[data-close]').addEventListener('click', () => res(null)); }));
       if (!pick) return;
       await newTag({ id, b: pick.b, p: pick.p, sesi: null, sumber: 'vendor' }); return openScan(shell);
