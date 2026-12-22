@@ -19,8 +19,9 @@ export function sulamAman(bid, pid) {
   const ids = new Set(tim.map(t => t.id)), ag = (S.sulam_anggota || []).filter(a => ids.has(a.tim_id));
   if (!ag.length) return { k: 'wait', t: 'Tim sulam sudah dibuat, belum ada anggota yang bergabung.' };
   const pend = ag.reduce((n, a) => n + Math.max(0, (a.total_dicatat || 0) - (a.diterima || 0)), 0);
-  const blm = ag.filter(a => !a.selesai_at);
+  const blm = ag.filter(a => !a.selesai_at), unk = ag.filter(a => a.total_dicatat == null);
   if (pend) return { k: 'warn', t: `${pend} catatan masih di HP anggota dan belum masuk server.` };
+  if (unk.length) return { k: 'wait', t: `Menunggu laporan jumlah catatan dari HP: ${unk.map(a => a.nama).join(', ')}. Minta mereka membuka aplikasi dengan sinyal.` };
   if (blm.length) return { k: 'wait', t: `Menunggu ${blm.length} anggota menyatakan selesai: ${blm.map(a => a.nama).join(', ')}.` };
   return { k: 'ok', t: 'AMAN: data semua anggota tim sulam sudah masuk server.' };
 }
