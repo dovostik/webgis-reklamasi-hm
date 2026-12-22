@@ -11,7 +11,7 @@ import { pasangPindah } from './pindah.js';
 import { S, L, loadAll, derive, ins, upd, flush, pending, outboxGagal, kirimUlangGagal, netState, isOnline, notify, viewing, setViewAs, $, $$, toast, sheet, confirmSheet, uid, nm, newMap, locateControl, fileUrl, uploadOrQueue, pickPhoto, pickPhotoGeo, GPS } from './core.js';
 import { inBlok } from './exif.js';
 import * as G from './logic.js';
-import { sulamPanel, bindSulam } from './sulamtim.js';
+import { sulamPanel, bindSulam, sulamProgresCard } from './sulamtim.js';
 import { downloadTiles, tileList, tileInfo, tileJob, canInstall, isInstalled, promptInstall, persist, loadOrtho, ORTHO, SLOTS, orthoKey } from './offline.js';
 import { tokenGet, tokenSet, checkToken, uploadOrtho, jobStatus, lastJob } from './ortho-up.js';
 import { renderSesi, openScan, tagSheet, vendorNewTag } from './field.js';
@@ -479,6 +479,7 @@ function renderBlok(id) {
   const hist = plist.length ? `<div class="card stack"><h2>Riwayat pekerjaan</h2><div class="tbl"><table><thead><tr><th>Periode</th><th>Status</th><th class="r">Hasil</th><th>Tgl</th></tr></thead><tbody>${plist.slice().reverse().map(x => `<tr><td>${G.TIPE_LBL[x.tipe]}${x.tipe === 'rotasi' ? ' ' + x.nomor : ''}</td><td>${G.STATUS_LBL[x.status]}</td><td class="r">${x.pct != null ? fmt(x.pct, 2) + '%' : '–'}</td><td>${tgl(x.approved_at || x.vendor_selesai_at || x.mulai_at || x.created_at)}</td></tr>`).join('')}</tbody></table></div>${S.ba.filter(a => a.blok_id === id && seesBA(a)).map(a => `<a class="item" href="#ba/${a.id}"><div class="grow"><b>BA ${esc(a.jenis)} · ${esc(a.nomor)}</b><span>${tgl(a.created_at)}${a.scan_path ? ' · scan diunggah' : ''}</span></div></a>`).join('')}</div>` : '';
   shell(G.blokName(b), b.layer === 'bastl' ? 'BASTL · ' + (b.kode_bastl || '') : b.layer === 'perawatan' ? 'Perawatan BUMDES' : '', `<div class="stack">
     <div class="card"><div class="row between"><div><div class="eyebrow">${b.layer === 'bastl' ? `BASTL ${b.tahun || ''} · ExDAS` : b.layer === 'perawatan' ? 'Perawatan · ' + esc(b.pit || '') : 'Berhasil penilaian'}</div><h1>${esc(G.blokName(b))}</h1></div><span class="pill s-${st.k}">${esc(st.t)}</span></div><div class="sec" style="border:0;margin:0">${info}</div>${need}${rawatHtml}${stokHtml}${matHtml}</div>
+    ${sulamProgresCard(b, p)}
     ${act}
     ${hijauBlokCard(b)}
     <div class="card stack"><div class="row between"><h2>Peta & tag</h2><span class="small muted">${tags.filter(t => t.status !== 'closed').length} terbuka · ${tags.length} total</span></div><div class="map short" id="bmap"></div><div class="legend"><span><i class="sw" style="background:#E0473B;border-radius:50%"></i>Tag GL mati</span><span><i class="sw" style="background:#F2C230;border-radius:50%"></i>Tag vendor mati</span><span><i class="sw" style="background:#4F86C6;border-radius:50%"></i>Disulam</span><span><i class="sw" style="background:#2F8A57;border-radius:50%"></i>Hidup / closed</span></div>
@@ -779,9 +780,14 @@ function viewAsCard() {
   return `<div class="card stack"><h2>Lihat sebagai pengguna</h2><p class="small" style="margin:0">Tampilkan aplikasi persis seperti yang dilihat akun lain (menu, tugas, notifikasi job pending, blok yang terlihat) untuk memeriksa keluhan. Hanya melihat, tidak bisa menyimpan.</p>
     <select id="vaSel" aria-label="Pilih akun">${ps.map(p => `<option value="${p.id}">${esc(p.nama)} · ${esc(G.ROLE_LBL[p.role] || p.role)}</option>`).join('')}</select><button class="btn block" id="vaGo">Lihat sebagai akun ini</button></div>`;
 }
+function shpCard() {
+  if (!['admin', 'spv', 'admrek', 'suptend'].includes(role())) return '';
+  return `<div class="card stack"><h2>Unduh SHP batas blok</h2><p class="small muted" style="margin:0">Blok berhasil, perawatan, dan baru tanam (BASTL yang sudah ada penanaman). Format Shapefile dalam ZIP, koordinat WGS84. Berisi satu file gabungan dan satu file per kategori.</p><button class="btn block" id="shpBtn">Unduh SHP (zip)</button></div>`;
+}
 function renderLainnya() {
   const r = role();
-  shell('Lainnya', null, `${viewAsCard()}${simCard()}${orthoCard()}${offCard()}<div class="list">${menuMore().map(k => `<a class="item" href="#${k}"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8">${ICON[k] || ICON.tugas}</svg><div class="grow"><b>${LBL[k]}</b></div></a>`).join('')}</div>`);
+  shell('Lainnya', null, `${viewAsCard()}${simCard()}${shpCard()}${orthoCard()}${offCard()}<div class="list">${menuMore().map(k => `<a class="item" href="#${k}"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8">${ICON[k] || ICON.tugas}</svg><div class="grow"><b>${LBL[k]}</b></div></a>`).join('')}</div>`);
+  { const sb = $('#shpBtn'); if (sb) sb.addEventListener('click', async () => { try { const m = await import('./shp.js'); const n = m.unduhShapefile(S, L); toast(n ? `${n} blok diunduh dalam ZIP.` : 'Tidak ada blok untuk diunduh.', 3500); } catch (e) { toast('Gagal membuat SHP: ' + e.message, 5000); } }); }
   $$('[data-sim]').forEach(b => b.addEventListener('click', async () => { const d = +b.dataset.sim; const n = d === 0 ? 0 : G.SIM + d; try { await upd('setting', { k: 'sim_days' }, { v: n, updated_by: S.me.id }, { offline: false }); toast(n ? `Tanggal sistem dimajukan ${n} hari.` : 'Kembali ke tanggal asli.'); renderLainnya(); } catch (e) { toast(e.message); } }));
   bindOff(); bindOrtho();
   const vg = $('#vaGo'); if (vg) vg.addEventListener('click', () => { setViewAs($('#vaSel').value); derive(); location.hash = ''; route(); });

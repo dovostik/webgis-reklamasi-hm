@@ -12,6 +12,31 @@ const QR_PREFIX = 'HMU1';
 export const isSulamQR = v => typeof v === 'string' && (v.startsWith(QR_PREFIX + '|') || v.startsWith('HMU2'));
 
 // ---------- sisi petugas vendor (login) ----------
+// ---------- progres sulam & penanda "aman" (tampil untuk semua akun yang bisa melihat blok) ----------
+export function sulamAman(bid, pid) {
+  const tim = (S.sulam_tim || []).filter(t => t.blok_id === bid && (!pid || t.periode_id === pid));
+  if (!tim.length) return null;
+  const ids = new Set(tim.map(t => t.id)), ag = (S.sulam_anggota || []).filter(a => ids.has(a.tim_id));
+  if (!ag.length) return { k: 'wait', t: 'Tim sulam sudah dibuat, belum ada anggota yang bergabung.' };
+  const pend = ag.reduce((n, a) => n + Math.max(0, (a.total_dicatat || 0) - (a.diterima || 0)), 0);
+  const blm = ag.filter(a => !a.selesai_at);
+  if (pend) return { k: 'warn', t: `${pend} catatan masih di HP anggota dan belum masuk server.` };
+  if (blm.length) return { k: 'wait', t: `Menunggu ${blm.length} anggota menyatakan selesai: ${blm.map(a => a.nama).join(', ')}.` };
+  return { k: 'ok', t: 'AMAN: data semua anggota tim sulam sudah masuk server.' };
+}
+export function sulamProgres(bid) {
+  const tg = (S.tag || []).filter(t => t.blok_id === bid), mati = tg.filter(t => t.status === 'mati').length, sul = tg.filter(t => t.status === 'disulam').length;
+  return { total: mati + sul, sisa: mati, selesai: sul, pct: mati + sul ? Math.round(sul / (mati + sul) * 100) : 0 };
+}
+export function sulamProgresCard(b, p) {
+  const pr = sulamProgres(b.id); if (!pr.total) return '';
+  const am = sulamAman(b.id, p?.id), col = { ok: 'var(--ok)', warn: 'var(--bad)', wait: 'var(--warn)' };
+  return `<div class="card stack"><div class="row between"><h2>Progres sulam</h2>${pr.sisa === 0 ? '<span class="pill s-ok">Semua tag selesai</span>' : `<span class="pill s-warn">Sisa ${fmt(pr.sisa)} tag</span>`}</div>
+    <div style="height:10px;background:rgba(127,127,127,.2);border-radius:6px;overflow:hidden"><div style="width:${pr.pct}%;height:100%;background:var(--ok)"></div></div>
+    <p class="small" style="margin:0"><b>${fmt(pr.selesai)}</b> dari <b>${fmt(pr.total)}</b> tag sudah disulam (${pr.pct}%). <b>Sisa ${fmt(pr.sisa)} tag lagi.</b></p>
+    ${am ? `<div class="alert ${am.k === 'ok' ? 'ok' : 'warn'}" style="border-left:4px solid ${col[am.k]}">${am.k === 'ok' ? '✅ ' : am.k === 'warn' ? '⚠️ ' : '⏳ '}${esc(am.t)}</div>` : ''}</div>`;
+}
+
 export const timAktif = (b, p) => (S.sulam_tim || []).find(t => t.blok_id === b.id && t.periode_id === p.id && !t.selesai_at) || null;
 
 export function sulamPanel(b, p) {
@@ -20,7 +45,7 @@ export function sulamPanel(b, p) {
   const n = a => S.tag_event.filter(e => e.anggota_id === a.id && e.tipe === 'sulam').length;
   return `<div class="card stack" id="suBox"><h2>Tim sulam (tenaga harian)</h2>${t ? `
     <p class="small" style="margin:0">Tim aktif sejak ${G.tgl(t.mulai_at)} ${G.jam(t.mulai_at)}. Harian membuka aplikasi, menekan <b>Ikut tim</b> di layar login, lalu scan QR dari HP Anda. Setelah itu mereka scan tag di ajir untuk mencatat sulam.</p>
-    ${ag.length ? `<ul class="small" style="margin:0;padding-left:18px">${ag.map(a => `<li>${esc(a.nama)} · ${n(a)} tag${a.selesai_at ? ' · selesai' : ''}${a.selesai_at && !n(a) ? ' · <b>0 tag, cek HP-nya</b>' : ''}</li>`).join('')}</ul>` : '<p class="note" style="margin:0">Belum ada yang bergabung.</p>'}
+    ${ag.length ? `<ul class="small" style="margin:0;padding-left:18px">${ag.map(a => `<li>${esc(a.nama)} · ${n(a)} tag${a.selesai_at ? ' · selesai' : ''}${a.selesai_at && !n(a) ? ' · <b>0 tag, cek HP-nya</b>' : ''}${(a.total_dicatat || 0) > (a.diterima || 0) ? ` · <b>${a.total_dicatat - a.diterima} masih di HP</b>` : ''}</li>`).join('')}</ul>` : '<p class="note" style="margin:0">Belum ada yang bergabung.</p>'}
     <div class="grid2"><button class="btn" id="suQR">Tampilkan QR</button><button class="btn ghost" id="suRef">Muat ulang</button></div>
     <button class="btn ghost block" id="suTerima">Terima data anggota (scan QR)</button>
     <p class="note" style="margin:0">Kalau HP harian tidak ada sinyal, mereka menyerahkan datanya lewat QR. Scan di sini; tidak perlu sinyal di HP Anda, data terkirim otomatis nanti.${tqGet().length ? ` <b>${tqGet().length} data anggota menunggu terkirim dari HP ini.</b>` : ''}</p>
@@ -44,7 +69,12 @@ async function tampilQR(t, b) {
 const TQ = 'hm-sulam-terima';
 const tqGet = () => { try { return JSON.parse(localStorage.getItem(TQ) || '[]'); } catch (e) { return []; } };
 const tqSet = a => { try { localStorage.setItem(TQ, JSON.stringify(a)); } catch (e) {} };
-const kirimTerima = d => SB.rpc('sulam_terima', { p_tim: d.t, p_anggota: d.a, p_nama: d.nm, p_selesai: !!d.sel, p_items: d.it || [] });
+const kirimTerima = async d => {
+  const a = { p_tim: d.t, p_anggota: d.a, p_nama: d.nm, p_selesai: !!d.sel, p_items: d.it || [] };
+  if (d.tot == null) return SB.rpc('sulam_terima', a);
+  try { return await SB.rpc('sulam_terima', { ...a, p_total: d.tot }); }
+  catch (e) { if (e.body?.code === 'PGRST202' || e.status === 404) return SB.rpc('sulam_terima', a); throw e; }
+};
 export async function flushTerima() {
   const q = tqGet(); if (!q.length || !online()) return 0;
   const sisa = []; let n = 0;
@@ -161,6 +191,7 @@ async function run(quiet) {
       if (!(r || []).length) break;
     }
     if (st.selesai && !st.selesaiOk) { await SB.rpc('sulam_kirim', { p_anggota: st.aid, p_token: st.tok, p_items: [{ cid: 'sel-' + st.aid, kind: 'selesai' }] }); st.selesaiOk = true; save(); }
+    try { await SB.rpc('sulam_lapor', { p_anggota: st.aid, p_token: st.tok, p_total: st.log.length }); } catch (e) { /* SQL v3 belum dijalankan: abaikan */ }
     st.paket = await SB.rpc('sulam_paket', { p_anggota: st.aid, p_token: st.tok });
     // status lokal yang belum sampai server tetap ditampilkan sebagai sudah disulam di HP ini
     save();
@@ -184,7 +215,7 @@ function paint() {
   const nOk = (st.log || []).filter(x => x.s === 'ok').length, nA = antre().length, nT = (st.log || []).filter(x => x.s === 'tolak').length;
   if (el('suN')) el('suN').textContent = (st.log || []).filter(x => x.s !== 'tolak').length;
   if (el('suQ')) el('suQ').textContent = `${nOk} terkirim${nA ? ' · ' + nA + ' antre' : ''}${nT ? ' · ' + nT + ' ditolak' : ''}`;
-  if (el('suSisa')) el('suSisa').textContent = tg.length ? `${ok.length} siap disulam · ${mati.length - ok.length} menunggu` : 'Daftar tag diunduh saat ada sinyal';
+  if (el('suSisa')) el('suSisa').textContent = tg.length ? `Sisa ${mati.length} dari ${tg.length} tag${mati.length - ok.length ? ' · ' + (mati.length - ok.length) + ' menunggu' : ''}` : 'Daftar tag diunduh saat ada sinyal';
   if (el('suWarn')) { el('suWarn').style.display = nA ? '' : 'none'; el('suWarn').innerHTML = nA ? `<b>${nA} catatan belum sampai server.</b> Aman di HP ini. Kirim otomatis saat ada sinyal, atau serahkan ke petugas lewat QR.` : ''; }
   if (el('suHist')) el('suHist').innerHTML = (st.log || []).slice().reverse().slice(0, 40).map(x => `<li>${esc(x.tag)} · ${esc(jenisNama(x.jenis))} · ${x.s === 'ok' ? 'terkirim' : x.s === 'antre' ? '<b>antre</b>' : '<b style="color:var(--bad)">ditolak: ' + esc(x.pesan || '') + '</b>'}</li>`).join('') || '<li class="muted">Belum ada catatan.</li>';
   if (map && layer) {
@@ -247,7 +278,7 @@ export function renderSulam(appEl) {
 async function qrSerah() {
   const items = antre().map(x => ({ cid: x.cid, kind: 'sulam', tag: x.tag, jenis: x.jenis, lon: +(+x.lon).toFixed(6), lat: +(+x.lat).toFixed(6), acc: x.acc, client_at: x.client_at }));
   if (!items.length && !st.selesai) return toast('Tidak ada catatan yang perlu diserahkan. Semua sudah terkirim.', 3500);
-  const parts = await encodeParts({ v: 1, t: st.tim, a: st.aid, nm: st.nama, sel: !!st.selesai, it: items }); let i = 0, auto = true, tmr = null;
+  const parts = await encodeParts({ v: 1, t: st.tim, a: st.aid, nm: st.nama, sel: !!st.selesai, tot: st.log.length, it: items }); let i = 0, auto = true, tmr = null;
   sheet(`<div class="stack" style="align-items:center;text-align:center"><h2>QR data untuk petugas</h2><p class="small" style="margin:0">Di HP petugas: buka blok → kartu Tim sulam → <b>Terima data anggota (scan QR)</b>, lalu scan ${parts.length > 1 ? `<b>${parts.length} QR</b> ini satu per satu` : 'QR ini'}.</p>
     <div id="tqS" style="background:#fff;padding:10px;border-radius:10px"></div><b id="tqI"></b>
     ${parts.length > 1 ? '<div class="grid2" style="width:100%"><button class="btn ghost" id="tqP">‹ Sebelumnya</button><button class="btn ghost" id="tqN">Berikutnya ›</button></div>' : ''}
