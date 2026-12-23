@@ -58,7 +58,8 @@ export function sulamPanel(b, p) {
 async function tampilQR(t, b) {
   // QR berisi semua yang dibutuhkan harian untuk bergabung TANPA sinyal (seperti QR sesi GL)
   const jenis = (S.jenis || []).filter(j => j.aktif !== false).map(j => [j.kode, j.nama]);
-  const txt = await encodeQR('HMU2', { t: t.id, k: t.kode, b: G.blokName(b), g: S.me?.nama || '', j: jenis });
+  const per = (S.periode || []).find(x => x.id === t.periode_id), mode = per && per.status === 'pelaksanaan' && per.tipe !== 'cek1' ? 'pasang' : 'tutup';
+  const txt = await encodeQR('HMU2', { t: t.id, k: t.kode, b: G.blokName(b), g: S.me?.nama || '', j: jenis, m: mode });
   sheet(`<div class="stack" style="text-align:center"><h2>QR tim sulam</h2><p class="small" style="margin:0">${esc(G.blokName(b))}. Minta harian scan QR ini dari layar login, tombol <b>Ikut tim</b>. Tidak perlu sinyal untuk bergabung.</p>
     <div id="suQrImg" style="display:flex;justify-content:center;background:#fff;padding:10px;border-radius:10px"></div><button class="btn ghost block" data-close>Tutup</button></div>`, box => {
     const el = box.querySelector('#suQrImg');
@@ -152,15 +153,17 @@ if (typeof window !== 'undefined') {
 }
 let app = null, unsubGps = null, map = null, layer = null, syncP = null;
 const errMsg = e => e.net ? 'Belum ada sinyal.' : (e.body?.message || e.message || 'Gagal');
+const itemOf = x => ({ cid: x.cid, kind: x.kind || 'sulam', tag: x.tag, jenis: x.jenis, jm: x.jm, kondisi: x.kondisi, low: x.low, lon: x.lon, lat: x.lat, acc: x.acc, client_at: x.client_at });
 const antre = () => (st?.log || []).filter(x => x.s === 'antre');
 const jenisList = () => (st?.paket?.jenis?.length ? st.paket.jenis.map(j => [j.kode, j.nama]) : st?.jenis) || [];
 const jenisNama = k => (jenisList().find(j => j[0] === k) || [])[1] || k;
 const stok = () => st?.paket?.stok || {};
 const tagList = () => st?.paket?.tag || [];
+const pasangMode = () => { const per = st?.paket?.periode; return per ? per.status === 'pelaksanaan' && per.tipe !== 'cek1' : st?.mode === 'pasang'; };
 
 export async function mulaiSulam(appEl, v) {
-  app = appEl; let tim, kode, blok, ketua, jenis = [];
-  if (v.startsWith('HMU2')) { const d = await parseQR('HMU2', v); if (!d) return toast('QR tim sulam rusak. Minta petugas menampilkan QR lagi.', 4500); tim = d.t; kode = d.k; blok = d.b; ketua = d.g; jenis = d.j || []; }
+  app = appEl; let tim, kode, blok, ketua, mode = null, jenis = [];
+  if (v.startsWith('HMU2')) { const d = await parseQR('HMU2', v); if (!d) return toast('QR tim sulam rusak. Minta petugas menampilkan QR lagi.', 4500); tim = d.t; kode = d.k; blok = d.b; ketua = d.g; jenis = d.j || []; mode = d.m || null; }
   else { [, tim, kode, blok, ketua] = String(v).split('|'); }
   if (!tim || !kode) return toast('QR tim sulam tidak terbaca. Minta petugas menampilkan QR lagi.', 4500);
   const nama = await new Promise(res => sheet(`<form class="stack" id="suJn"><h2>Ikut tim sulam</h2><p class="small" style="margin:0">${esc(blok || 'Blok')}${ketua ? ' · petugas ' + esc(ketua) : ''}. Tanpa login. ${jenis.length ? 'Tidak perlu sinyal.' : 'Butuh sinyal saat bergabung.'}</p>
@@ -171,7 +174,7 @@ export async function mulaiSulam(appEl, v) {
   }));
   if (!nama) return;
   if (!jenis.length && !online()) return toast('QR lama ini butuh sinyal untuk bergabung. Minta petugas menampilkan QR terbaru.', 5000);
-  st = { tim, kode, aid: uid(), tok: null, nama, blok, ketua, jenis, paket: null, log: [], selesai: null, selesaiOk: false, diserahkan: null }; save();
+  st = { tim, kode, aid: uid(), tok: null, nama, blok, ketua, jenis, mode, paket: null, log: [], selesai: null, selesaiOk: false, diserahkan: null }; save();
   try { localStorage.setItem('hm-nama-anggota', nama); } catch (e) {}
   toast('Bergabung. Scan tag di ajir untuk mencatat sulam.', 3500); renderSulam(appEl);
 }
@@ -185,7 +188,7 @@ async function run(quiet) {
     if (!st.tok) { const r = await SB.rpc('sulam_gabung', { p_tim: st.tim, p_kode: st.kode, p_nama: st.nama, p_id: st.aid }); st.tok = r.token; st.paket = r.paket; save(); }
     for (;;) {
       const batch = antre().slice(0, 40); if (!batch.length) break;
-      const items = batch.map(x => ({ cid: x.cid, kind: 'sulam', tag: x.tag, jenis: x.jenis, lon: x.lon, lat: x.lat, acc: x.acc, client_at: x.client_at }));
+      const items = batch.map(itemOf);
       const r = await SB.rpc('sulam_kirim', { p_anggota: st.aid, p_token: st.tok, p_items: items });
       const by = new Map((r || []).map(x => [x.cid, x]));
       batch.forEach(x => { const h = by.get(x.cid); if (!h) return; x.s = h.ok === false ? 'tolak' : 'ok'; x.pesan = h.pesan || null; }); save();
@@ -218,7 +221,7 @@ function paint() {
   if (el('suQ')) el('suQ').textContent = `${nOk} terkirim${nA ? ' · ' + nA + ' antre' : ''}${nT ? ' · ' + nT + ' ditolak' : ''}`;
   if (el('suSisa')) el('suSisa').textContent = tg.length ? `Sisa ${mati.length} dari ${tg.length} tag${mati.length - ok.length ? ' · ' + (mati.length - ok.length) + ' menunggu' : ''}` : 'Daftar tag diunduh saat ada sinyal';
   if (el('suWarn')) { el('suWarn').style.display = nA ? '' : 'none'; el('suWarn').innerHTML = nA ? `<b>${nA} catatan belum sampai server.</b> Aman di HP ini. Kirim otomatis saat ada sinyal, atau serahkan ke petugas lewat QR.` : ''; }
-  if (el('suHist')) el('suHist').innerHTML = (st.log || []).slice().reverse().slice(0, 40).map(x => `<li>${esc(x.tag)} · ${esc(jenisNama(x.jenis))} · ${x.s === 'ok' ? 'terkirim' : x.s === 'antre' ? '<b>antre</b>' : '<b style="color:var(--bad)">ditolak: ' + esc(x.pesan || '') + '</b>'}</li>`).join('') || '<li class="muted">Belum ada catatan.</li>';
+  if (el('suHist')) el('suHist').innerHTML = (st.log || []).slice().reverse().slice(0, 40).map(x => `<li>${esc(x.tag)}${x.kind === 'pasang' ? ' (tag baru)' : ''} · ${esc(jenisNama(x.jenis))} · ${x.s === 'ok' ? 'terkirim' : x.s === 'antre' ? '<b>antre</b>' : '<b style="color:var(--bad)">ditolak: ' + esc(x.pesan || '') + '</b>'}</li>`).join('') || '<li class="muted">Belum ada catatan.</li>';
   if (map && layer) {
     layer.clearLayers();
     tg.filter(t => t.lat).forEach(t => { const mine = tagStatus(t.id); window.L.circleMarker([t.lat, t.lon], { radius: 6, color: '#fff', weight: 1, fillOpacity: .95, fillColor: (t.status === 'disulam' || mine) ? '#4F86C6' : t.ok ? '#E0473B' : '#9AA5A0' }).addTo(layer); });
@@ -277,7 +280,7 @@ export function renderSulam(appEl) {
 
 // ---------- serah terima ke petugas lewat QR (tanpa sinyal) ----------
 async function qrSerah() {
-  const items = antre().map(x => ({ cid: x.cid, kind: 'sulam', tag: x.tag, jenis: x.jenis, lon: +(+x.lon).toFixed(6), lat: +(+x.lat).toFixed(6), acc: x.acc, client_at: x.client_at }));
+  const items = antre().map(x => ({ ...itemOf(x), lon: +(+x.lon).toFixed(6), lat: +(+x.lat).toFixed(6) }));
   if (!items.length && !st.selesai) return toast('Tidak ada catatan yang perlu diserahkan. Semua sudah terkirim.', 3500);
   const parts = await encodeParts({ v: 1, t: st.tim, a: st.aid, nm: st.nama, sel: !!st.selesai, tot: st.log.length, it: items }); let i = 0, auto = true, tmr = null;
   sheet(`<div class="stack" style="align-items:center;text-align:center"><h2>QR data untuk petugas</h2><p class="small" style="margin:0">Di HP petugas: buka blok → kartu Tim sulam → <b>Terima data anggota (scan QR)</b>, lalu scan ${parts.length > 1 ? `<b>${parts.length} QR</b> ini satu per satu` : 'QR ini'}.</p>
@@ -305,6 +308,7 @@ async function scanTag() {
   const prev = (st.log || []).find(x => x.tag === id && x.s !== 'tolak');
   if (prev) return toast(`Tag ${id} sudah Anda catat${prev.s === 'antre' ? ' (menunggu terkirim)' : ''}.`);
   const t = tagList().find(x => x.id === id);
+  if (!t && pasangMode() && pk.terbuka !== false) return pasangBaru(id);
   if (pk.terbuka === false) return toast('Sesi inspeksi GL masih terbuka. Sulam belum bisa dicatat.', 4500);
   if (tagList().length && !t) return toast(`Tag ${id} tidak ada di daftar tag mati blok ini. Tekan "Kirim sekarang / muat ulang" lalu scan lagi.`, 6000);
   if (t && t.status === 'disulam') return toast(`Tag ${id} sudah disulam.`);
@@ -338,4 +342,31 @@ export async function mulaiTim(appEl) {
   const v = await scanQR('Scan QR tim dari HP GL atau petugas vendor'); if (!v) return;
   if (isSulamQR(v)) return mulaiSulam(appEl, v);
   const tm = await import('./tamu.js'); return tm.mulaiTamu(appEl, v);
+}
+
+// perawatan BUMDES / retensi: tag belum terdaftar -> pasang tag baru di ajir + pilih bibit yang disulam (satu kali scan)
+async function pasangBaru(id) {
+  const opts = jenisList().slice().sort((a, b) => ((stok()[b[0]] > 0) - (stok()[a[0]] > 0)) || String(a[1]).localeCompare(String(b[1])));
+  if (!opts.length) return toast('Daftar jenis bibit kosong. Minta petugas menampilkan QR terbaru.', 5000);
+  const opt = (k, n) => `<option value="${esc(k)}">${esc(n)}${stok()[k] > 0 ? ' (stok ' + fmt(stok()[k]) + ')' : ''}</option>`;
+  sheet(`<div class="stack"><div class="row between"><span class="tagid" style="font-size:16px">${esc(id)}</span><span class="pill s-warn">Tag baru</span></div>
+    <p class="small" style="margin:0">Tag ini belum terdaftar. Dicatat sebagai tanaman mati yang disulam di titik ini.</p>
+    <label class="f" for="pbK">Kondisi tanah<select id="pbK"><option value="pmk">Normal (PMK)</option><option value="tergenang">Tergenang</option><option value="berpasir">Berpasir</option><option value="ob">Tanah OB</option></select></label>
+    <label class="f" for="pbM">Jenis yang mati <small>boleh dikosongkan bila tidak tahu</small><select id="pbM"><option value="">Tidak tahu</option>${opts.map(([k, n]) => `<option value="${esc(k)}">${esc(n)}</option>`).join('')}</select></label>
+    <label class="f" for="pbJ">Bibit yang disulam<select id="pbJ">${opts.map(([k, n]) => opt(k, n)).join('')}</select></label>
+    <button class="btn block" id="pbOk">Simpan tag dan sulam</button>
+    <p class="note">Posisi HP dikunci saat menyimpan sebagai titik tag. Jenis sulam tidak boleh sama dengan jenis yang mati.</p>
+    <button class="btn ghost block" data-close>Batal</button></div>`, (box, close) => {
+    box.querySelector('#pbOk').addEventListener('click', async ev => {
+      const btn = ev.currentTarget; btn.disabled = true;
+      try {
+        const jenis = box.querySelector('#pbJ').value, jm = box.querySelector('#pbM').value || null, kondisi = box.querySelector('#pbK').value;
+        if (jm && jm === jenis) { btn.disabled = false; return toast('Jenis sulam tidak boleh sama dengan jenis yang mati.', 4000); }
+        const pos = await waitGPS(6, 'Kunci posisi tag ' + id); if (!pos) { btn.disabled = false; return; }
+        st.log.push({ cid: uid(), kind: 'pasang', tag: id, jenis, jm, kondisi, low: !!pos.low, lon: pos.lon, lat: pos.lat, acc: Math.round(pos.acc * 10) / 10, client_at: new Date().toISOString(), s: 'antre' }); save();
+        close(); toast(`Tag ${id} dicatat: disulam ${jenisNama(jenis)}.`, 3000); paint();
+        if (online()) sync(true).then(() => { const h = st.log.find(x => x.tag === id && x.s === 'tolak'); if (h) toast(`${id} ditolak server: ${h.pesan}`, 7000); });
+      } catch (e) { btn.disabled = false; toast(errMsg(e)); }
+    });
+  });
 }

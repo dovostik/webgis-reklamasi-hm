@@ -200,7 +200,8 @@ export function makeLogic(S) {
   // permintaan sulam gabungan per blok x jenis mati
   function sulamDemand() {
     const out = {};
-    S.tag.filter(t => t.status === 'mati').forEach(t => {
+    // blok perawatan BUMDES (rotasi): bibit diminta manual (FG/lokal) lewat tabel minta tipe 'sulam', bukan dihitung dari tag
+    S.tag.filter(t => t.status === 'mati' && aktif(t.blok_id)?.tipe !== 'rotasi').forEach(t => {
       const ev = events(t.id).filter(e => e.tipe === 'mati').pop();
       const jm = ev?.jenis || '?';
       const o = out[t.blok_id] = out[t.blok_id] || { blok_id: t.blok_id, perJenis: {}, total: 0, tags: [] };
@@ -220,8 +221,8 @@ export function makeLogic(S) {
     });
     return Object.values(out);
   }
-  function tanamDemand() {
-    return S.minta.filter(m => m.tipe === 'tanam' && m.status === 'terbuka').map(m => {
+  function tanamDemand(tipe = 'tanam') {
+    return S.minta.filter(m => m.tipe === tipe && m.status === 'terbuka').map(m => {
       const sent = { pio: 0, sis: 0 };
       S.kirim.filter(k => k.minta_id === m.id).forEach(k => { const j = J()[k.jenis]; sent[j && j.tipe === 'pionir' ? 'pio' : 'sis'] += k.n; });
       const kembali = { pio: 0, sis: 0 };
