@@ -90,7 +90,7 @@ function countBadges() {
   const r = role(), b = {};
   if (!S.ready || !S.me) return b;
   const t = tugasList().length; if (t) b.tugas = t;
-  if (isRole('admin', 'nursery')) { const n = L.sulamDemand().filter(o => o.kurang > 0).length + L.tanamDemand().length; if (n) b.kirim = n; }
+  if (isRole('admin', 'nursery')) { const n = L.sulamDemand().filter(o => o.kurang > 0).length + L.tanamDemand().length + L.tanamDemand('sulam').filter(m => m.pio + m.sis > m.sent.pio + m.sent.sis).length; if (n) b.kirim = n; }
   if (isRole('owner', 'exdas', 'bumdes', 'admin')) { const k = S.kirim.filter(x => x.status === 'dikirim' && seesBlok(S.blokMap[x.blok_id])).length + (S.kirim_mat || []).filter(x => x.status === 'dikirim' && seesBlok(S.blokMap[x.blok_id])).length; if (k) b.kirim = (b.kirim || 0) + k; }
   if (isRole('admin', 'nursery')) { const m = L.matDemand().filter(x => x.kurang > 0).length; if (m) b.kirim = (b.kirim || 0) + m; }
   if (isRole('admin', 'nursery')) { const k = (S.kembali || []).filter(x => x.status === 'dikirim').length + (S.kirim_mat || []).filter(x => x.kembali_at && !x.sisa_at).length; if (k) b.tampung = k; }
@@ -384,10 +384,11 @@ function renderBlok(id) {
         const ret = L.retensiInfo(p);
         act += `<div class="card stack"><h2>Retensi ExDAS</h2><div class="alert">Retensi dimulai <b>${tgl(ret.until)}</b> (${ret.left} hari lagi), 3 bulan setelah BA Keberhasilan Penilaian. Setelah itu ExDAS merawat, memasang tag pada tanaman mati, menyulam, lalu menyatakan retensi selesai.</div></div>`;
       } else {
-        const ov = L.openVendor(p); const ret = null;
+        const ov = L.openVendor(p); const ret = null; const rot = p.tipe === 'rotasi';
+        if (rot) act += mintaSulamCard(b);
         act += `<div class="card stack"><h2>${p.tipe === 'retensi' ? 'Retensi ExDAS' : 'Perawatan rotasi ' + p.nomor}</h2>
-          <p class="small" style="margin:0">Tandai setiap tanaman mati dengan tag, sulam, lalu scan tag yang sama. Tag vendor belum disulam: <b>${ov.length}</b>.</p>
-          <div class="grid2"><button class="btn ghost" id="vTag">+ Tag tanaman mati</button><a class="btn ghost" href="#scan">Scan sulam</a></div>
+          <p class="small" style="margin:0">${rot ? 'Sulam tanaman mati sambil memasang tag di ajir: tekan + Pasang tag, scan tag, lalu pilih bibit yang disulam. Tag yang belum disulam' : 'Tandai setiap tanaman mati dengan tag, sulam, lalu scan tag yang sama. Tag vendor belum disulam'}: <b>${ov.length}</b>.</p>
+          <div class="grid2"><button class="btn ghost" id="vTag">${rot ? '+ Pasang tag & sulam' : '+ Tag tanaman mati'}</button><a class="btn ghost" href="#scan">Scan sulam</a></div>
           <button class="btn block" id="vDone" ${ov.length || (ret && ret.left > 0) ? 'disabled' : ''}>${p.tipe === 'retensi' ? 'Retensi selesai' : 'Perawatan selesai'}</button>
           ${ov.length ? '<p class="note">Terkunci: masih ada tag vendor yang belum disulam.</p>' : ret && ret.left > 0 ? `<p class="note">Retensi berakhir ${tgl(ret.until)} (${ret.left} hari lagi).</p>` : ''}</div>`;
       }
@@ -562,6 +563,7 @@ function renderBlok(id) {
   });
   on('#vLapor', async () => laporTanam(b, p));
   on('#vTag', async () => { await vendorNewTag(b, p); route(); });
+  on('#vMinta', async () => { const pio = Math.max(0, Math.floor(Number($('#mFG')?.value) || 0)), sis = Math.max(0, Math.floor(Number($('#mLK')?.value) || 0)); if (!pio && !sis) return toast('Isi jumlah FG atau lokal.'); try { await ins('minta', { id: uid(), blok_id: b.id, tipe: 'sulam', pio, sis }); toast('Permintaan dikirim ke nursery.'); route(); } catch (e) { toast(e.message, 5000); } });
   on('#vDone', async () => { if (p.tipe === 'rotasi') return laporTanam(b, p); if (!(await confirmSheet(`Nyatakan ${p.tipe === 'retensi' ? 'retensi' : 'perawatan'} di ${esc(G.blokName(b))} selesai? GL akan menerima tugas inspeksi ${G.RULE.umurSulam} hari setelah sulam terakhir.`))) return; await upd('periode', { id: p.id }, { status: 'siap_inspeksi' }); toast('Dilaporkan selesai. Tugas inspeksi masuk ke GL.'); route(); });
   const diajukan = () => ({ ...(p.hasil || {}), diajukan: { id: S.me.id, at: new Date().toISOString() } });
   on('#vSulamDone', async () => {
@@ -779,6 +781,15 @@ function viewAsCard() {
   const ps = S.profiles.filter(p => p.aktif !== false && p.id !== S.realMe.id).sort((a, b) => (G.ROLE_LBL[a.role] || '').localeCompare(G.ROLE_LBL[b.role] || '') || a.nama.localeCompare(b.nama));
   return `<div class="card stack"><h2>Lihat sebagai pengguna</h2><p class="small" style="margin:0">Tampilkan aplikasi persis seperti yang dilihat akun lain (menu, tugas, notifikasi job pending, blok yang terlihat) untuk memeriksa keluhan. Hanya melihat, tidak bisa menyimpan.</p>
     <select id="vaSel" aria-label="Pilih akun">${ps.map(p => `<option value="${p.id}">${esc(p.nama)} · ${esc(G.ROLE_LBL[p.role] || p.role)}</option>`).join('')}</select><button class="btn block" id="vaGo">Lihat sebagai akun ini</button></div>`;
+}
+function mintaSulamCard(b) {
+  const open = L.tanamDemand('sulam').filter(m => m.blok_id === b.id), st = L.stokTampung(b.id), tot = Object.values(st).reduce((a, x) => a + x, 0);
+  return `<div class="card stack"><h2>Permintaan bibit sulam</h2>
+    <p class="small" style="margin:0">Isi jumlah bibit fast growing (FG) dan lokal yang dibutuhkan. Nursery mengirim ke lapangan, lalu Anda menyulam sambil memasang tag.</p>
+    ${open.map(m => `<div class="sec"><div class="row between"><b>Diminta FG ${fmt(m.pio)} · Lokal ${fmt(m.sis)}</b><span class="small muted">${tgl(m.created_at)}</span></div><p class="small" style="margin:2px 0">Dikirim nursery: FG ${fmt(m.sent.pio)} · Lokal ${fmt(m.sent.sis)}</p></div>`).join('')}
+    <div class="grid2"><label class="f" for="mFG">Fast growing (FG)<input type="number" min="0" inputmode="numeric" id="mFG" placeholder="0"></label><label class="f" for="mLK">Lokal<input type="number" min="0" inputmode="numeric" id="mLK" placeholder="0"></label></div>
+    <button class="btn block" id="vMinta">Kirim permintaan ke nursery</button>
+    <p class="note" style="margin:0">Bibit sudah di lapangan blok ini: <b>${fmt(tot)}</b>.</p></div>`;
 }
 function shpCard() {
   if (!['admin', 'spv', 'admrek', 'suptend'].includes(role())) return '';

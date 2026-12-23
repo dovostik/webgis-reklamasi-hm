@@ -162,13 +162,15 @@ async function newTag({ id, b, p, sesi, sumber }) {
   const w = who(sesi);
   await ins('tag', { id, blok_id: b.id, periode_id: p.id, sumber, lon: pos.lon, lat: pos.lat, acc: Math.round(pos.acc * 10) / 10, low_acc: !!pos.low, jalur: f.jalur, kondisi: f.kondisi, status: 'mati', created_by: S.me.id, ...(sesi ? { pencatat: w.pencatat } : {}) });
   await ins('tag_event', { tag_id: id, periode_id: p.id, sesi_id: sesi?.id || null, tipe: 'mati', jenis: f.jenis, lon: pos.lon, lat: pos.lat, acc: pos.acc, oleh: S.me.id, client_at: new Date().toISOString(), ...(sesi ? w : {}), ...takeManual(id) });
-  toast(`Tag ${id} tersimpan. Masuk ke ringkasan permintaan bibit.`);
+  toast(sumber === 'vendor' && p.tipe === 'rotasi' ? `Tag ${id} tersimpan. Pilih bibit yang disulam.` : `Tag ${id} tersimpan. Masuk ke ringkasan permintaan bibit.`);
   return id;
 }
 export async function vendorNewTag(b, p) {
   const id = await scanQR('Scan tag yang dipasang di ajir'); if (!id) return;
   if (!(await cekTagManual(id, b.id))) return;
-  await newTag({ id, b, p, sesi: null, sumber: 'vendor' });
+  const nid = await newTag({ id, b, p, sesi: null, sumber: 'vendor' });
+  // BUMDES perawatan: pasang tag dan langsung pilih bibit sulam dalam satu kali scan
+  if (nid && isRole('bumdes') && p.tipe === 'rotasi') tagSheet(nid, null, () => route());
 }
 
 // ---------- sesi inspeksi / verifikasi ----------
@@ -377,7 +379,9 @@ export function openScan(shell) {
       if (!cands.length) return toast(`Tag ${id} tidak ditemukan di data HP Anda. Pastikan ada sinyal lalu scan ulang. Tag baru hanya bisa dipasang saat perawatan atau retensi sedang berjalan.`, 5000);
       const pick = cands.length === 1 ? cands[0] : await new Promise(res => sheet(`<div class="stack"><h2>Tag ${esc(id)} untuk blok mana?</h2><div class="list">${cands.map((c, i) => `<button class="item" data-i="${i}" style="font:inherit;text-align:left;width:100%"><div class="grow"><b>${esc(G.blokName(c.b))}</b><span>${G.TIPE_LBL[c.p.tipe]}</span></div></button>`).join('')}</div><button class="btn ghost" data-close>Batal</button></div>`, (box, close) => { box.querySelectorAll('[data-i]').forEach(x => x.addEventListener('click', () => { close(); res(cands[+x.dataset.i]); })); box.querySelector('[data-close]').addEventListener('click', () => res(null)); }));
       if (!pick) return;
-      await newTag({ id, b: pick.b, p: pick.p, sesi: null, sumber: 'vendor' }); return openScan(shell);
+      const nid = await newTag({ id, b: pick.b, p: pick.p, sesi: null, sumber: 'vendor' });
+      if (nid && isRole('bumdes') && pick.p.tipe === 'rotasi') return tagSheet(nid, null, () => openScan(shell));
+      return openScan(shell);
     }
     if (myOpen) { location.hash = '#sesi/' + myOpen.id; return; }
     toast('Tag ' + id + ' belum terdaftar. Tag baru dipasang dari sesi inspeksi.');
