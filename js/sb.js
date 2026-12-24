@@ -188,7 +188,7 @@ function makeMock() {
         if (a.p_set && tbl('kirim').some(k => k.blok_id === p.blok_id && k.status === 'dikirim')) throw new ApiError('Masih ada bibit dalam pengiriman. Tunggu diterima vendor dulu.');
         if (a.p_set && tbl('kirim_mat').some(k => k.blok_id === p.blok_id && k.status === 'dikirim')) throw new ApiError('Masih ada bahan dalam pengiriman. Tunggu diterima vendor dulu.');
         if (a.p_set) tbl('minta').forEach(m => { if (m.blok_id === p.blok_id && m.status === 'terbuka') m.status = 'selesai'; }); else reopenMinta(p.blok_id);
-        p.kirim_selesai = a.p_set ? { at: now(), oleh: db.__user?.id } : null; persist(); return p.kirim_selesai; }
+        p.kirim_selesai = a.p_set ? { at: now(), oleh: db.__user?.id } : null; if (a.p_set && p.pp) delete p.pp.minta_selesai; persist(); return p.kirim_selesai; }
       // tim inspeksi tanpa login (versi demo sederhana)
       const paket = sid => { const s = tbl('sesi').find(r => r.id === sid), p = tbl('periode').find(r => r.id === s.periode_id), b = tbl('blok').find(r => r.id === s.blok_id);
         return { sesi: { ...s, ketua: tbl('profiles').find(r => r.id === s.oleh)?.nama }, periode: p, blok: b, tag: tbl('tag').filter(t => t.blok_id === s.blok_id).map(t => ({ ...t, jenis_akhir: tbl('tag_event').filter(e => e.tag_id === t.id && e.jenis).pop()?.jenis, sulam_at: tbl('tag_event').filter(e => e.tag_id === t.id && e.tipe === 'sulam').pop()?.at })),
