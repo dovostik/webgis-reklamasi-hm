@@ -169,6 +169,17 @@ function renderSetPassword() {
   });
 }
 
+// ---------- tag QR bibit sulam BUMDES ----------
+// Rotasi perawatan yang paketnya berisi sulam: setiap bibit sulam dipasangi tag QR, discan, dan dicatat jenisnya.
+// Closing terkunci sampai semua bibit sulam yang diterima di blok sudah ditag (atau sisanya dikembalikan ke nursery).
+// Pengecualian per rotasi: pp.tanpa_tag (mis. HRP-01–05 rotasi berjalan Des 2026; mulai rotasi berikutnya wajib tag).
+export const tagWajib = p => !!p && p.tipe === 'rotasi' && G.paketItems(p).includes('sulam') && !p.pp?.tanpa_tag;
+export function tagSulam(b, p) {
+  const st = L.stokTampung(b.id), belum = Object.values(st).reduce((a, n) => a + n, 0), jalan = L.dalamKirim(b.id).reduce((a, k) => a + k.n, 0);
+  const sudah = S.tag_event.filter(e => e.periode_id === p.id && e.tipe === 'sulam' && e.jenis).length;
+  return { st, belum, jalan, sudah, kunci: tagWajib(p) && (belum > 0 || jalan > 0) };
+}
+
 // ---------- daftar tugas per peran ----------
 export function tugasList() {
   const r = role(), out = [];
@@ -202,6 +213,7 @@ export function tugasList() {
       if (!p && b.layer === 'perawatan') continue; // rotasi dibuka SPV / Suptend
       if (!p) continue;
       if (p.status === 'pelaksanaan') { const ret = L.retensiInfo(p); out.push({ b, p, t: p.tipe === 'cek1' ? `Penanaman berjalan · ${fmt(progresTanam(b)?.pct || 0, 0)}%` : p.tipe === 'retensi' ? (ret?.v2 ? `Sulam ${L.openBlok(b.id).length} tanaman mati · inspeksi retensi ${ret.left > 0 ? tgl(ret.until) : 'segera'}` : ret && ret.left > 0 ? `Retensi dimulai ${tgl(ret.until)}` : 'Retensi berjalan') : `Perawatan berjalan · ${fmt(L.progresRawat(p)?.pct || 0, 0)}%`, k: ret && ret.left > 0 ? 'idle' : 'pend' }); }
+      if (p.status === 'pelaksanaan' && isRole('bumdes') && tagWajib(p)) { const ts = tagSulam(b, p); if (ts.belum) out.push({ b, p, t: `Pasang tag QR, scan, dan catat jenis bibit sulam: ${fmt(ts.belum)} bibit belum ditag`, k: 'warn', keep: true }); }
       if (p.status === 'ajukan_ba' && p.tipe === 'retensi' && isRole('exdas')) out.push({ b, p, t: 'Ajukan BA Keberhasilan Penilaian Retensi', k: 'warn' });
       if (p.status === 'sulam_gl') out.push({ b, p, t: p.hasil?.v2 || p.hasil?.v3 ? `Sulam ${L.openBlok(b.id).length} tanaman mati` : `Sulam ${L.openGL(p).length} tag GL`, k: 'bad' });
     }
@@ -276,7 +288,7 @@ function renderTugas() {
   const jalan = S.blok.filter(b => seesBlok(b) && L.aktif(b.id)?.status === 'pelaksanaan').map(b => { const p = L.aktif(b.id), pr = p.tipe === 'cek1' ? progresTanam(b) : p.tipe === 'rotasi' ? L.progresRawat(p) : null, ret = p.tipe === 'retensi' ? L.retensiInfo(p) : null;
     return { b, p, pr, t: p.tipe === 'cek1' ? 'Penanaman' : p.tipe === 'rotasi' ? `Perawatan rotasi ${p.nomor || ''}` : ret && ret.left > 0 ? `Retensi dimulai ${tgl(ret.until)}` : 'Retensi' }; })
     .sort((a, c) => (a.pr ? a.pr.pct : 101) - (c.pr ? c.pr.pct : 101));
-  const list = tugasList().filter(x => !(x.p && x.p.status === 'pelaksanaan') || mintaSelesai(x.p)); const r = role();
+  const list = tugasList().filter(x => !(x.p && x.p.status === 'pelaksanaan') || mintaSelesai(x.p) || x.keep); const r = role();
   const mine = urutBlok(S.blok.filter(b => seesBlok(b) && b.layer !== 'berhasil' && (b.layer !== 'bastl' || b.nama)));
   shell('Tugas', null, `<div class="stack">
     ${setujuCard()}${approveCard()}
@@ -386,13 +398,14 @@ function renderBlok(id) {
         const ret = L.retensiInfo(p);
         act += `<div class="card stack"><h2>Retensi ExDAS</h2><div class="alert">Retensi dimulai <b>${tgl(ret.until)}</b> (${ret.left} hari lagi), 3 bulan setelah BA Keberhasilan Penilaian. Setelah itu ExDAS merawat, memasang tag pada tanaman mati, menyulam, lalu menyatakan retensi selesai.</div></div>`;
       } else {
-        const ov = L.openVendor(p); const ret = null; const rot = p.tipe === 'rotasi';
+        const ov = L.openVendor(p); const ret = null; const rot = p.tipe === 'rotasi', ts = rot ? tagSulam(b, p) : null;
         if (rot) act += mintaSulamCard(b);
         act += `<div class="card stack"><h2>${p.tipe === 'retensi' ? 'Retensi ExDAS' : 'Perawatan rotasi ' + p.nomor}</h2>
           <p class="small" style="margin:0">${rot ? 'Sulam tanaman mati sambil memasang tag di ajir: tekan + Pasang tag, scan tag, lalu pilih bibit yang disulam. Tag yang belum disulam' : 'Tandai setiap tanaman mati dengan tag, sulam, lalu scan tag yang sama. Tag vendor belum disulam'}: <b>${ov.length}</b>.</p>
+          ${rot && tagWajib(p) ? `<div class="alert ${ts.kunci ? 'warn' : 'ok'}"><b>Tag QR bibit sulam</b> · ${fmt(ts.sudah)} bibit sudah ditag &amp; disulam di rotasi ini.${ts.belum ? `<br>Masih <b>${fmt(ts.belum)}</b> bibit sulam di penampungan belum ditag: ${Object.entries(ts.st).map(([j, n]) => `${esc(S.jenisMap?.[j]?.nama || j)} ${fmt(n)}`).join(', ')}. Pasang tag di ajir setiap bibit yang ditanam, scan, lalu pilih jenisnya. Sisa yang tidak ditanam dikembalikan ke nursery.` : ''}${ts.jalan ? `<br>${fmt(ts.jalan)} bibit sulam masih dalam pengiriman: terima dulu kirimannya.` : ''}</div>` : rot && p.pp?.tanpa_tag ? `<p class="note" style="margin:0">Rotasi ini <b>tanpa tag QR</b>${p.pp.tanpa_tag.alasan ? ': ' + esc(p.pp.tanpa_tag.alasan) : ''}. Bisa langsung closing; mulai rotasi berikutnya bibit sulam wajib ditag.</p>` : ''}
           <div class="grid2"><button class="btn ghost" id="vTag">${rot ? '+ Pasang tag & sulam' : '+ Tag tanaman mati'}</button><a class="btn ghost" href="#scan">Scan sulam</a></div>
-          <button class="btn block" id="vDone" ${ov.length || (ret && ret.left > 0) ? 'disabled' : ''}>${p.tipe === 'retensi' ? 'Retensi selesai' : 'Perawatan selesai'}</button>
-          ${ov.length ? '<p class="note">Terkunci: masih ada tag vendor yang belum disulam.</p>' : ret && ret.left > 0 ? `<p class="note">Retensi berakhir ${tgl(ret.until)} (${ret.left} hari lagi).</p>` : ''}</div>`;
+          <button class="btn block" id="vDone" ${ov.length || (ret && ret.left > 0) || ts?.kunci ? 'disabled' : ''}>${p.tipe === 'retensi' ? 'Retensi selesai' : 'Perawatan selesai'}</button>
+          ${ov.length ? '<p class="note">Terkunci: masih ada tag vendor yang belum disulam.</p>' : ts?.kunci ? '<p class="note">Terkunci: semua bibit sulam harus ditag dulu (atau sisanya dikembalikan ke nursery).</p>' : ret && ret.left > 0 ? `<p class="note">Retensi berakhir ${tgl(ret.until)} (${ret.left} hari lagi).</p>` : ''}</div>`;
       }
     }
     if (p && p.status === 'ajukan_ba' && p.tipe === 'retensi') {
@@ -664,6 +677,7 @@ async function laporTanam(b, p) {
     } catch (x) { toast(x.net ? 'Butuh sinyal.' : x.message, 4000); }
     return;
   }
+  if (p.tipe === 'rotasi' && tagSulam(b, p).kunci) return toast('Semua bibit sulam harus dipasangi tag QR dan dicatat jenisnya dulu, atau sisanya dikembalikan ke nursery.', 4500);
   const rawat = p.tipe === 'rotasi', FL = G.ppFotoLbl(p);
   const stok = rawat ? {} : L.stokTampung(b.id); const foto = FL.map(() => null), meta = FL.map(() => null);
   // pengajuan ulang setelah dibatalkan: foto pengajuan sebelumnya dipakai lagi (bisa diganti)
@@ -706,7 +720,7 @@ async function laporTanam(b, p) {
       const miss = FL.filter((l, i) => !foto[i]); if (miss.length) return err('Foto belum lengkap: ' + miss.join(', ') + '.');
       const sb = box.querySelector('button[type=submit]'); sb.disabled = true;
       if (rawat) {
-        try { await upd('periode', { id: p.id }, { status: 'siap_inspeksi', vendor_selesai_at: new Date().toISOString(), pp: { foto, meta, label: FL, diajukan_at: new Date().toISOString(), oleh: S.me.id } }); close(); toast('Perawatan dilaporkan selesai. Tugas inspeksi masuk ke GL.'); route(); }
+        try { await upd('periode', { id: p.id }, { status: 'siap_inspeksi', vendor_selesai_at: new Date().toISOString(), pp: { ...(p.pp?.batal ? { batal: p.pp.batal } : {}), ...(p.pp?.tanpa_tag ? { tanpa_tag: p.pp.tanpa_tag } : {}), foto, meta, label: FL, diajukan_at: new Date().toISOString(), oleh: S.me.id } }); close(); toast('Perawatan dilaporkan selesai. Tugas inspeksi masuk ke GL.'); route(); }
         catch (x) { sb.disabled = false; err(x.message); }
         return;
       }
