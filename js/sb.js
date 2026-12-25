@@ -203,7 +203,7 @@ function makeMock() {
         if (!p || p.tipe !== 'rotasi' || p.status !== 'siap_inspeksi') no('Hanya perawatan yang sudah dinyatakan selesai dan belum diinspeksi yang bisa dibatalkan');
         if (!String(a.p_alasan || '').trim()) no('Alasan pembatalan wajib diisi');
         const h = { at: now(), oleh: me()?.id, alasan: a.p_alasan, foto: p.pp?.foto, meta: p.pp?.meta, label: p.pp?.label, diajukan_at: p.pp?.diajukan_at };
-        Object.assign(p, { status: 'pelaksanaan', vendor_selesai_at: null, pp: { batal: [...(p.pp?.batal || []), h], foto: p.pp?.foto, meta: p.pp?.meta, label: p.pp?.label } }); persist(); return h; }
+        Object.assign(p, { status: 'pelaksanaan', vendor_selesai_at: null, pp: { batal: [...(p.pp?.batal || []), h], foto: p.pp?.foto, meta: p.pp?.meta, label: p.pp?.label, ...(p.pp?.tanpa_tag ? { tanpa_tag: p.pp.tanpa_tag } : {}) } }); persist(); return h; }
       if (fn === 'batal_buka_blok') { const p = tbl('periode').find(r => r.id === a.p_periode); const no = m => { throw new ApiError(m, 400, { message: m }); };
         if (!p) no('Periode tidak ditemukan.'); if (!String(a.p_alasan || '').trim()) no('Isi alasan pembatalan.');
         if ((tbl('kirim_mat') || []).some(k => k.periode_id === p.id)) no('Material sudah dikirim ke blok ini. Kembalikan / hapus pengiriman material dulu.');
