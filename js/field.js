@@ -324,7 +324,7 @@ export function renderSesi(id, shell) {
     const v2 = p.vendor === 'exdas' && (p.tipe === 'cek1' || p.hasil?.v2); // alur ExDAS baru: inspeksi 1 → BA Penilaian Penyelesaian Pekerjaan, inspeksi retensi → BA KPR
     const nDead = v2 && p.tipe === 'retensi' ? new Set([...dead, ...L.openBlok(b.id).map(t => t.id)]).size : dead.size, pct = tot ? (tot - nDead) / tot * 100 : 0;
     // alur Des 2026: BA menunggu sulam semua tanaman mati → tim inspeksi OK → SPV → Suptend → BA + termin
-    const msgV2 = `Tanaman mati ${fmt(nDead)} dari ${fmt(tot)} tertanam · hidup ${fmt(pct, 2)}%. Vendor menyulam semua tanaman mati; setelah tim inspeksi menyatakan OK, SPV lalu Suptend menyetujui ${p.tipe === 'cek1' ? 'BA Penilaian Penyelesaian Pekerjaan (termin 1 · 75%)' : 'BA Penilaian Pekerjaan Retensi (termin 2 · 25%)'}.`;
+    const msgV2 = `Tanaman mati ${fmt(nDead)} dari ${fmt(tot)} tertanam · hidup ${fmt(pct, 2)}%. ${p.tipe === 'cek1' && pct < G.STD.ambang ? `Di bawah ${G.STD.ambang}%: BA belum bisa terbit. Vendor menyulam semua tanaman mati, lalu GL menginspeksi ulang ${G.RULE.umurSulam} hari setelah sulam terakhir.` : `Vendor menyulam semua tanaman mati; setelah tim inspeksi menyatakan OK, SPV lalu Suptend menyetujui ${p.tipe === 'cek1' ? 'BA Penilaian Penyelesaian Pekerjaan (termin 1 · 75%)' : 'BA Penilaian Pekerjaan Retensi (termin 2 · 25%)'}.`}`;
     if (v2) { if (!(await confirmSheet(`Tutup sesi dengan ${fmt(nDead)} tanaman mati? ${msgV2}`, 'Tutup sesi'))) return; }
     else  if (!(await confirmSheet(`Tutup sesi dengan ${dead.size} tanaman mati? Persen hidup ${fmt(pct, 2)}%. ${pct >= G.STD.ambang ? (p.vendor === 'exdas' ? (p.tipe === 'cek1' ? 'Vendor menyulam semua tag GL, lalu GL mengajukan BA Keberhasilan Penilaian.' : 'Vendor menyulam semua tag GL, lalu ExDAS mengajukan BA Keberhasilan Penilaian Retensi.') : 'Vendor wajib menyulam semua tag GL, lalu BA menunggu persetujuan Suptend.') : `Di bawah ${G.STD.ambang}%: vendor menyulam tag GL, lalu GL verifikasi ulang.`}`, 'Tutup sesi'))) return;
     try {
@@ -336,7 +336,7 @@ export function renderSesi(id, shell) {
       const final = sen.pct >= G.STD.ambang, gl = { id: S.me.id, at: new Date().toISOString() };
       if (v2) { // BA (tabel tanaman mati) baru diproses setelah semua tanaman mati disulam dan dicek tim inspeksi
         const adaMati = nDead > 0;
-        await upd('periode', { id: p.id }, { status: adaMati ? 'sulam_gl' : 'menunggu_spv', pct: sen.pct, hasil: { ...(p.hasil || {}), v3: true, final: true, rows: sen.rows, sesi_id: s.id, gl, ...(adaMati ? {} : { sulam_ok: gl }) } });
+        await upd('periode', { id: p.id }, { status: adaMati ? 'sulam_gl' : 'menunggu_spv', pct: sen.pct, hasil: { ...(p.hasil || {}), v3: true, final: p.tipe !== 'cek1' || final, rows: sen.rows, sesi_id: s.id, gl, ...(adaMati ? {} : { sulam_ok: gl }) } });
         try { localStorage.removeItem(LK); } catch (e) {}
         if (trackUnsub) trackUnsub(); clearInterval(trackTimer);
         toast(adaMati ? `Sesi ditutup · ${fmt(nDead)} tanaman mati. Vendor menyulam, lalu tim inspeksi cek hasil sulam.` : 'Sesi ditutup tanpa tanaman mati. Menunggu persetujuan SPV.', 4000);

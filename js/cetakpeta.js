@@ -44,11 +44,11 @@ function blokTanam(r) {
   const out = [];
   S.blok.filter(b => b.layer === 'bastl').forEach(b => {
     const ps = S.periode.filter(p => p.blok_id === b.id && p.tipe === 'cek1');
-    const act = ps.find(p => p.mulai_at && day(p.mulai_at) <= r.b && (!p.vendor_selesai_at || day(p.vendor_selesai_at) >= r.a));
+    const act = ps.find(p => p.mulai_at && day(p.mulai_at) <= r.b && (!G.tglSelesai(p) || day(G.tglSelesai(p)) >= r.a));
     const th = L.tanamHarian(b), bib = th ? Math.round(Object.entries(th.days).filter(([d]) => inR(d, r)).reduce((a, [, x]) => a + x.bibit, 0)) : 0;
     if (!act && bib <= 0) return;
-    const done = act?.vendor_selesai_at && inR(day(act.vendor_selesai_at), r);
-    out.push({ b, ket: (done ? `Selesai ${tglS(day(act.vendor_selesai_at))}` : 'Berjalan') + (bib > 0 ? ` · ${fmt(bib)} bibit` : '') });
+    const done = G.tglSelesai(act) && inR(day(G.tglSelesai(act)), r);
+    out.push({ b, ket: (done ? `Selesai ${tglS(day(G.tglSelesai(act)))}` : 'Berjalan') + (bib > 0 ? ` · ${fmt(bib)} bibit` : '') });
   });
   return out;
 }

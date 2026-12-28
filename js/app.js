@@ -413,7 +413,7 @@ function renderBlok(id) {
     }
     if (p && p.status === 'sulam_gl' && p.hasil?.v3) {
       const og = L.openBlok(b.id);
-      act += `<div class="card stack"><h2>Sulam tanaman mati (${og.length})</h2><p class="small" style="margin:0">Hasil inspeksi ${p.tipe === 'cek1' ? 'penanaman' : 'retensi'}: hidup ${fmt(p.pct, 2)}%. Sulam semua tanaman mati di titik tag lalu scan tag yang sama. Setelah semua disulam, tim inspeksi mengecek, lalu SPV dan Suptend menyetujui BA ${p.tipe === 'cek1' ? '(termin 1 · 75%)' : '(termin 2 · 25%)'}.</p><a class="btn ghost block" href="#scan">Scan sulam</a><button class="btn block" id="vSulamDone" ${og.length ? 'disabled' : ''}>Konfirmasi sulam selesai</button>${og.length ? '<p class="note">Terkunci: masih ada tanaman mati yang belum disulam.</p>' : ''}</div>`;
+      act += `<div class="card stack"><h2>Sulam tanaman mati (${og.length})</h2><p class="small" style="margin:0">Hasil inspeksi ${p.tipe === 'cek1' ? 'penanaman' : 'retensi'}: hidup ${fmt(p.pct, 2)}%. Sulam semua tanaman mati di titik tag lalu scan tag yang sama. ${G.lulusTanam(p) ? `Setelah semua disulam, tim inspeksi mengecek, lalu SPV dan Suptend menyetujui BA ${p.tipe === 'cek1' ? '(termin 1 · 75%)' : '(termin 2 · 25%)'}.` : ''}</p>${G.lulusTanam(p) ? '' : `<div class="alert warn">Hidup di bawah <b>${G.STD.ambang}%</b>: BA dan termin 1 belum bisa diproses. Setelah semua disulam, GL menginspeksi ulang ${G.RULE.umurSulam} hari setelah sulam terakhir.</div>`}<a class="btn ghost block" href="#scan">Scan sulam</a><button class="btn block" id="vSulamDone" ${og.length ? 'disabled' : ''}>Konfirmasi sulam selesai</button>${og.length ? '<p class="note">Terkunci: masih ada tanaman mati yang belum disulam.</p>' : ''}</div>`;
     } else if (p && p.status === 'sulam_gl' && p.hasil?.v2) {
       const og = L.openBlok(b.id), sudahBA = !!p.hasil?.ba_id;
       act += `<div class="card stack"><h2>Sulam tanaman mati (${og.length})</h2><p class="small" style="margin:0">${sudahBA ? 'BA Penilaian Pekerjaan Retensi sudah terbit. Selesaikan sulam semua tanaman mati; setelah dikonfirmasi, termin pembayaran 25% siap ditagih dan blok diserahkan ke perawatan.' : `Hasil inspeksi retensi ${fmt(p.pct, 2)}% (di bawah ${G.STD.ambang}%). Sulam semua tanaman mati; inspeksi retensi diulang 2 minggu setelah sulam dikonfirmasi selesai.`}</p><a class="btn ghost block" href="#scan">Scan sulam</a><button class="btn block" id="vSulamDone" ${og.length ? 'disabled' : ''}>Konfirmasi sulam selesai</button>${og.length ? '<p class="note">Terkunci: masih ada tanaman mati yang belum disulam.</p>' : ''}</div>`;
@@ -469,11 +469,11 @@ function renderBlok(id) {
   // alur Des 2026: tim inspeksi cek hasil sulam (satu tombol), lalu SPV menyetujui sebelum Suptend
   if (p && p.status === 'cek_sulam') {
     const ds = sulamSejak(p);
-    act += `<div class="card stack"><h2>Cek hasil sulam</h2><p class="small" style="margin:0">Vendor menyatakan semua tanaman mati sudah disulam${p.hasil?.sulam_vendor ? ' (' + tgl(p.hasil.sulam_vendor.at) + ')' : ''}: <b>${fmt(ds)}</b> tag disulam sejak inspeksi. Tim inspeksi mengecek di lapangan; tag tidak perlu di-closing satu per satu.</p>${isRole('owner', 'admin') ? '<button class="btn block" id="gSulamOk">OK, semua sudah disulam</button>' : '<p class="note" style="margin:0">Menunggu tim inspeksi (GL).</p>'}</div>`;
+    act += `<div class="card stack"><h2>Cek hasil sulam</h2><p class="small" style="margin:0">Vendor menyatakan semua tanaman mati sudah disulam${p.hasil?.sulam_vendor ? ' (' + tgl(p.hasil.sulam_vendor.at) + ')' : ''}: <b>${fmt(ds)}</b> tag disulam sejak inspeksi. Tim inspeksi mengecek di lapangan; tag tidak perlu di-closing satu per satu.</p>${G.lulusTanam(p) ? '' : `<div class="alert warn">Hasil inspeksi terakhir ${fmt(p.pct, 2)}% (di bawah ${G.STD.ambang}%). Setelah OK, blok masuk <b>inspeksi ulang</b>, belum ke SPV.</div>`}${isRole('owner', 'admin') ? '<button class="btn block" id="gSulamOk">OK, semua sudah disulam</button>' : '<p class="note" style="margin:0">Menunggu tim inspeksi (GL).</p>'}</div>`;
   }
   if (p && p.status === 'menunggu_spv') {
     const rw = p.hasil?.rows?.[2];
-    act += `<div class="card stack"><h2>Persetujuan SPV · ${p.tipe === 'cek1' ? 'BA Penilaian Penyelesaian Pekerjaan' : 'BA Penilaian Pekerjaan Retensi'}</h2><p class="small" style="margin:0">Tertanam ${fmt(rw?.r)} · mati <b>${fmt(rw?.m)}</b> (${fmt(rw?.r ? rw.m / rw.r * 100 : 0, 1)}%) · hidup ${fmt(p.pct, 2)}%. Semua tanaman mati sudah disulam${p.hasil?.sulam_ok ? ', dicek ' + esc(nm(p.hasil.sulam_ok.id)) + ' ' + tgl(p.hasil.sulam_ok.at) : ''}. Setelah SPV setuju, Suptend menyetujui dan BA terbit (${p.tipe === 'cek1' ? 'termin 1 · 75%' : 'termin 2 · 25%'}).</p>${isRole('spv', 'admin') ? '<button class="btn block" id="sSetuju">Setujui (SPV)</button>' : '<p class="note" style="margin:0">Menunggu SPV Reklamasi.</p>'}</div>`;
+    act += `<div class="card stack"><h2>Persetujuan SPV · ${p.tipe === 'cek1' ? 'BA Penilaian Penyelesaian Pekerjaan' : 'BA Penilaian Pekerjaan Retensi'}</h2><p class="small" style="margin:0">Tertanam ${fmt(rw?.r)} · mati <b>${fmt(rw?.m)}</b> (${fmt(rw?.r ? rw.m / rw.r * 100 : 0, 1)}%) · hidup ${fmt(p.pct, 2)}%. Semua tanaman mati sudah disulam${p.hasil?.sulam_ok ? ', dicek ' + esc(nm(p.hasil.sulam_ok.id)) + ' ' + tgl(p.hasil.sulam_ok.at) : ''}. Setelah SPV setuju, Suptend menyetujui dan BA terbit (${p.tipe === 'cek1' ? 'termin 1 · 75%' : 'termin 2 · 25%'}).</p>${G.lulusTanam(p) ? '' : `<div class="alert bad">Hidup di bawah ${G.STD.ambang}%: BA tidak bisa disetujui. Blok harus diinspeksi ulang.</div>`}${isRole('spv', 'admin') ? `<button class="btn block" id="sSetuju">${G.lulusTanam(p) ? 'Setujui (SPV)' : 'Kembalikan ke inspeksi ulang'}</button>` : '<p class="note" style="margin:0">Menunggu SPV Reklamasi.</p>'}</div>`;
   }
   if (isRole('suptend') && p && p.status === 'menunggu_persetujuan') {
     const v2 = p.vendor === 'exdas' && (p.tipe === 'cek1' || p.hasil?.v2), rw = p.hasil?.rows?.[2];
@@ -592,13 +592,23 @@ function renderBlok(id) {
     await upd('periode', { id: p.id }, next === 'menunggu_persetujuan' && p.tipe === 'retensi' ? { status: next, hasil: diajukan() } : { status: next });
     toast(next === 'verifikasi' ? 'Sulam selesai. GL akan memverifikasi tag GL.' : next === 'ajukan_ba' ? 'Sulam selesai. GL tinggal mengajukan BA Keberhasilan Penilaian.' : p.tipe === 'retensi' ? 'BA KPR diajukan ke Suptend.' : 'Sulam selesai. Menunggu persetujuan Suptend.'); route();
   });
+  // penanaman di bawah ambang: BA ditahan, blok kembali ke GL untuk inspeksi ulang (riwayat hasil sebelumnya disimpan)
+  const inspeksiUlang = async () => {
+    const me = { id: S.me.id, at: new Date().toISOString() }, h = { ...(p.hasil || {}) };
+    h.ulang = [...(h.ulang || []), { pct: p.pct, rows: h.rows, sesi_id: h.sesi_id, sulam_vendor: h.sulam_vendor, sulam_ok: me }]; h.final = false; delete h.sulam_vendor; delete h.sulam_ok;
+    await upd('periode', { id: p.id }, { status: 'siap_inspeksi', hasil: h });
+    notify(S.profiles.filter(x => x.aktif !== false && ['owner', p.vendor].includes(x.role)).map(x => x.id), 'Inspeksi ulang penanaman', `${G.blokName(b)}: hidup ${fmt(p.pct, 2)}%, di bawah ${G.STD.ambang}%. Inspeksi ulang ${G.RULE.umurSulam} hari setelah sulam terakhir.`, '#blok/' + encodeURIComponent(b.id)).catch(() => {});
+    toast(`Hasil sebelumnya di bawah ${G.STD.ambang}%. Blok masuk inspeksi ulang GL.`, 4000); route();
+  };
   on('#gSulamOk', async () => {
+    if (!G.lulusTanam(p)) { if (await confirmSheet(`Semua tanaman mati di ${esc(G.blokName(b))} sudah disulam vendor? Hasil inspeksi ${fmt(p.pct, 2)}% masih di bawah ${G.STD.ambang}%, jadi blok masuk <b>inspeksi ulang</b>, belum ke SPV.`, 'OK, sudah disulam')) await inspeksiUlang(); return; }
     if (!(await confirmSheet(`Semua tanaman mati di ${esc(G.blokName(b))} sudah disulam vendor? Pengajuan BA diteruskan ke SPV.`, 'OK, sudah disulam'))) return;
     const me = { id: S.me.id, at: new Date().toISOString() }; await upd('periode', { id: p.id }, { status: 'menunggu_spv', hasil: { ...(p.hasil || {}), sulam_ok: me } });
     const ids = S.profiles.filter(x => x.aktif !== false && x.role === 'spv').map(x => x.id); notify(ids, 'Persetujuan SPV', `${G.blokName(b)}: hasil sulam sudah dicek tim inspeksi. Mohon persetujuan BA.`, '#blok/' + encodeURIComponent(b.id)).catch(() => {});
     toast('Diteruskan ke SPV.'); route();
   });
   on('#sSetuju', async () => {
+    if (!G.lulusTanam(p)) { if (await confirmSheet(`Kembalikan ${esc(G.blokName(b))} ke inspeksi ulang? Hidup ${fmt(p.pct, 2)}%, di bawah ${G.STD.ambang}%.`, 'Kembalikan')) await inspeksiUlang(); return; }
     if (!(await confirmSheet(`Setujui pengajuan BA ${esc(G.blokName(b))} dan teruskan ke Suptend?`, 'Setujui'))) return;
     const me = { id: S.me.id, at: new Date().toISOString() }; await upd('periode', { id: p.id }, { status: 'menunggu_persetujuan', hasil: { ...(p.hasil || {}), spv: me, diajukan: me } });
     const ids = S.profiles.filter(x => x.aktif !== false && x.role === 'suptend').map(x => x.id); notify(ids, 'Persetujuan BA', `${G.blokName(b)}: disetujui SPV, menunggu persetujuan Suptend.`, '#blok/' + encodeURIComponent(b.id)).catch(() => {});

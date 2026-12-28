@@ -101,7 +101,7 @@ export async function approvePP(p) {
 export async function approvePeriode(p) {
   const b = S.blokMap[p.blok_id];
   const v2 = p.vendor === 'exdas' && (p.tipe === 'cek1' || p.hasil?.v2); // alur ExDAS baru: BA terbit dulu, sulam menyusul
-  if (!p.hasil?.final) return toast(`Hasil belum ≥ ${G.STD.ambang}%. BA tidak bisa terbit.`);
+  if (!p.hasil?.final || !G.lulusTanam(p)) return toast(`Hasil belum ≥ ${G.STD.ambang}%. BA tidak bisa terbit.`);
   if (!v2 && L.openGL(p).length) return toast('Masih ada tag GL yang belum disulam vendor.');
   const mati = v2 ? (p.hasil?.rows?.[2]?.m ?? 0) : 0;
   if (!(await confirmSheet(v2 ? `Setujui ${p.tipe === 'cek1' ? 'BA Penilaian Penyelesaian Pekerjaan' : 'BA Penilaian Pekerjaan Retensi'} ${esc(G.blokName(b))}: ${fmt(mati)} tanaman mati, hidup ${fmt(p.pct, 2)}%? BA terbit dengan tanda tangan elektronik${p.hasil?.v3 ? (p.tipe === 'cek1' ? ', lalu termin 1 (75%) siap ditagih. Inspeksi retensi (termin 2) 2 minggu lagi.' : ', lalu termin 2 (25%) siap ditagih dan blok diserahkan ke perawatan.') : p.tipe === 'cek1' ? ', lalu termin pembayaran 75% siap ditagih. Vendor menyulam semua tanaman mati; inspeksi retensi 2 minggu lagi.' : '. Vendor tetap menyulam tanaman mati; termin 25% siap ditagih setelah sulam selesai.'}` : `Setujui hasil ${fmt(p.pct, 2)}% di ${esc(G.blokName(b))} dan terbitkan BA dengan tanda tangan elektronik? Foto inspeksi asli diarsipkan ringkas di BA lalu dihapus dari penyimpanan.`, 'Setujui & terbitkan'))) return;
