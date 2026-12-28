@@ -60,7 +60,7 @@ function data(r, sees, own) {
   const PB = own ? [] : (S.perawatan_bulanan || []).filter(x => String(x.tahun) === yr), manM = new Set(PB.filter(x => x.realisasi != null).map(x => Number(x.bulan)));
   const isMan = d => d && d.slice(0, 4) === yr && manM.has(Number(d.slice(5, 7)));
   PB.filter(x => Number(x.realisasi) > 0).forEach(x => ev.push({ d: `${yr}-${String(x.bulan).padStart(2, '0')}-15`, t: 'rotHa', v: Number(x.realisasi), man: true }));
-  S.periode.filter(p => p.vendor_selesai_at && ok(p.blok_id) && (!own || p.vendor === own) && !(p.tipe === 'rotasi' && isMan(day(p.vendor_selesai_at)))).forEach(p => ev.push({ d: day(p.vendor_selesai_at), t: p.tipe === 'cek1' ? 'tanamHa' : p.tipe === 'rotasi' ? 'rotHa' : 'retHa', v: Number(bl(p.blok_id).ha), p, blok: p.blok_id }));
+  S.periode.filter(p => p.vendor_selesai_at && ok(p.blok_id) && (!own || p.vendor === own) && !(p.tipe === 'rotasi' && isMan(day(p.vendor_selesai_at)))).forEach(p => ev.push({ d: day(G.tglSelesai(p)), t: p.tipe === 'cek1' ? 'tanamHa' : p.tipe === 'rotasi' ? 'rotHa' : 'retHa', v: Number(bl(p.blok_id).ha), p, blok: p.blok_id }));
   S.blok.filter(b => b.layer === 'perawatan' && b.tgl_rotasi_terakhir && sees(b) && !isMan(day(b.tgl_rotasi_terakhir))).forEach(b => { const d = day(b.tgl_rotasi_terakhir);
     if (!S.periode.some(p => p.blok_id === b.id && p.tipe === 'rotasi' && p.vendor_selesai_at && Math.abs(diffD(day(p.vendor_selesai_at), d)) <= 31)) ev.push({ d, t: 'rotHa', v: Number(b.ha), blok: b.id }); });
   // material terpakai = diterima − sisa kembali

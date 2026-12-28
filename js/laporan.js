@@ -45,7 +45,7 @@ function pageTanam(r) {
   const T = k => rows.reduce((a, x) => a + x[k], 0), luas = rows.reduce((a, x) => a + Number(x.b.ha || 0), 0);
   return `<h4>Progres Penanaman (BASTL ${r.b.slice(0, 4)} · ExDAS)</h4><p class="nomor">${esc(r.sub)}</p>
     ${sec('penanaman-per-blok', '4. Penanaman per blok', tbl([['No'], ['Blok'], ['Luas (Ha)', R], ['Status'], ['Mulai'], ['Selesai'], ['Tertanam periode ini', R], ['Tertanam kumulatif', R], ['Lebih / afkir', R], ['Ha setara', R], ['%', R]],
-      rows.map((x, i) => [i + 1, esc(G.blokName(x.b)), fmt(x.b.ha, 2), esc(L.blokStatus(x.b).t), x.p?.mulai_at ? tgl(x.p.mulai_at) : '–', x.p?.vendor_selesai_at ? tgl(x.p.vendor_selesai_at) : '–', fmt(x.netR), fmt(x.net), x.lebih ? fmt(x.lebih) : '–', fmt(x.setara, 2), fmt(x.pc, 0) + '%']),
+      rows.map((x, i) => [i + 1, esc(G.blokName(x.b)), fmt(x.b.ha, 2), esc(L.blokStatus(x.b).t), x.p?.mulai_at ? tgl(x.p.mulai_at) : '–', G.tglSelesai(x.p) ? tgl(G.tglSelesai(x.p)) : '–', fmt(x.netR), fmt(x.net), x.lebih ? fmt(x.lebih) : '–', fmt(x.setara, 2), fmt(x.pc, 0) + '%']),
       ['', `Jumlah ${rows.length} blok`, fmt(luas, 2), '', '', '', fmt(T('netR')), fmt(T('net')), fmt(T('lebih')), fmt(T('setara'), 2), luas ? fmt(T('setara') / luas * 100, 0) + '%' : '']), 'Tertanam = bibit diterima (dianggap tertanam esok harinya) dikurangi kembali/afkir/mati; setelah BA Penyelesaian Pekerjaan memakai jumlah tertanam di BA. Lebih/afkir = bibit diterima yang tidak tertanam. Koreksi dibagi pro rata ke hari penerimaan.')}`;
 }
 

@@ -70,6 +70,10 @@ export const paketOf = p => { const k = p?.hasil?.paket || {}; return { ganti: k
 export const paketItems = p => { const k = paketOf(p), out = PAKET_STD.map(x => k.ganti[x] || x); Object.keys(k.tambah).forEach(x => { if (!out.includes(x)) out.push(x); }); return out; };
 // judul foto yang tersimpan bersama foto dipakai lebih dulu, supaya BA tetap sesuai walau paket berubah kemudian
 export const ppFotoLbl = p => Array.isArray(p?.pp?.label) && p.pp.label.length ? p.pp.label : p && p.tipe === 'rotasi' ? (p.hasil?.paket ? [...paketItems(p).map(x => ITEM_RAWAT[x]?.foto || x), 'Kondisi blok setelah perawatan'] : PP_FOTO_RAWAT) : PP_FOTO;
+// penanaman (cek 1): BA penilaian hanya boleh diproses bila persen hidup ≥ ambang; di bawahnya: sulam → inspeksi ulang
+export const lulusTanam = p => !p || p.tipe !== 'cek1' || Number(p.pct) >= STD.ambang;
+// tanggal penanaman selesai = persetujuan BA PP; tidak bergeser bila blok diinspeksi ulang
+export const tglSelesai = p => (p?.tipe === 'cek1' && p.pp?.approved_at) || p?.vendor_selesai_at;
 export const TIPE_LBL = { cek1: 'Cek 1 penanaman', retensi: 'Retensi', rotasi: 'Rotasi perawatan' };
 
 // ---------- tanggal ----------
