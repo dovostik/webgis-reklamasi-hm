@@ -954,7 +954,9 @@ export function route() {
     lainnya: renderLainnya, vendor: () => renderVendor(shell), notif: renderNotif, akun: renderAkun, admin: renderAdmin, cetak: () => renderCetakTag(shell), cetakpeta: () => renderCetakPeta(shell), laporan: () => renderLaporan(shell, seesBlok), master: () => renderMaster(shell), aturan: () => renderAturan(shell),
   }[key] || renderLainnya)();
 }
-window.addEventListener('hashchange', route);
+// Link email (lupa kata sandi) bisa dibuka di aplikasi yang SEDANG terbuka: hanya bagian #… yang berubah sehingga
+// boot() tidak jalan lagi. Muat ulang supaya token di link diproses.
+window.addEventListener('hashchange', () => /access_token=|error_code=/.test(location.hash) ? location.reload() : route());
 window.addEventListener('hm:data', () => { if (!document.querySelector('.sheet,.scanner') && !location.hash.startsWith('#sesi')) route(); });
 document.addEventListener('visibilitychange', async () => { if (document.visibilityState === 'visible' && S.me) { try { await flush(); await loadAll(); if (!document.querySelector('.sheet,.scanner,input:focus')) route(); } catch (e) {} } });
 
