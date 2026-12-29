@@ -849,7 +849,9 @@ function renderAkun() {
   $('#sync').addEventListener('click', async () => { await flush(); await loadAll(); toast('Data diperbarui.'); });
   appVersi(); $('#updApp').addEventListener('click', perbaruiApp);
   const og = $('#obGagal'); if (og) og.addEventListener('click', async () => { const n = await kirimUlangGagal(); toast(`${n} data dikirim ulang.`); route(); });
-  $('#out').addEventListener('click', async () => { if (pending() && !(await confirmSheet('Masih ada data yang belum terkirim. Tetap keluar?', 'Keluar', true))) return; await SB.logout(); location.hash = ''; renderLogin(); });
+  $('#out').addEventListener('click', async () => { if (pending() && !(await confirmSheet('Masih ada data yang belum terkirim. Tetap keluar?', 'Keluar', true))) return; await SB.logout();
+    // muat ulang: data akun lama bersih dari memori dan halaman masuk langsung tampil
+    keDasar(() => { history.replaceState({ d: 0 }, '', location.pathname + location.search); location.reload(); }); });
   $('#pwChg').addEventListener('click', pwSheet);
   bindJobPending();
 }
@@ -945,7 +947,7 @@ export function route() {
   const [k, a] = location.hash.slice(1).split('/');
   const r = role(); const allowed = [...menuMain(), ...menuMore(), 'blok', 'sesi', 'ba']; if (allowed.includes('nursery')) allowed.push('opname'); allowed.push('notif');
   const key = k || menuMain()[0];
-  if (!allowed.includes(key)) { location.hash = '#' + menuMain()[0]; return; }
+  if (!allowed.includes(key)) { history.replaceState(history.state, '', '#' + menuMain()[0]); return route(); }
   window.scrollTo(0, 0);
   ({
     beranda: renderBeranda, tugas: renderTugas, peta: renderPeta, blok: () => renderBlok(decodeURIComponent(a)),
@@ -956,7 +958,21 @@ export function route() {
 }
 // Link email (lupa kata sandi) bisa dibuka di aplikasi yang SEDANG terbuka: hanya bagian #… yang berubah sehingga
 // boot() tidak jalan lagi. Muat ulang supaya token di link diproses.
-window.addEventListener('hashchange', () => /access_token=|error_code=/.test(location.hash) ? location.reload() : route());
+// Tombol Kembali HP: pindah menu bawah TIDAK menumpuk riwayat, jadi Kembali di halaman menu langsung menutup aplikasi.
+// Halaman rincian (blok, sesi, BA, submenu Lainnya) tetap bisa Kembali satu langkah. history.state.d = kedalaman.
+let dalam = history.state?.d || 0, sesudahMundur = null;
+if (!history.state) history.replaceState({ d: 0 }, '');
+function keDasar(fn) { if (dalam > 0) { sesudahMundur = fn; history.go(-dalam); } else fn(); }
+document.addEventListener('click', e => {
+  const a = e.target.closest?.('nav.tabs a[href^="#"]'); if (!a) return;
+  e.preventDefault(); keDasar(() => { history.replaceState({ d: 0 }, '', a.getAttribute('href')); route(); });
+});
+window.addEventListener('hashchange', () => {
+  if (/access_token=|error_code=/.test(location.hash)) return location.reload();
+  if (history.state) dalam = history.state.d || 0; else history.replaceState({ d: ++dalam }, '');
+  if (!sesudahMundur) route();
+});
+window.addEventListener('popstate', () => { if (!sesudahMundur) return; const fn = sesudahMundur; sesudahMundur = null; dalam = history.state?.d || 0; fn(); });
 window.addEventListener('hm:data', () => { if (!document.querySelector('.sheet,.scanner') && !location.hash.startsWith('#sesi')) route(); });
 document.addEventListener('visibilitychange', async () => { if (document.visibilityState === 'visible' && S.me) { try { await flush(); await loadAll(); if (!document.querySelector('.sheet,.scanner,input:focus')) route(); } catch (e) {} } });
 
@@ -964,7 +980,7 @@ async function boot() {
   try { pasangPindah(); } catch (e) {}
   try {
     if (/access_token=|error_code=/.test(location.hash)) {
-      const h = location.hash; history.replaceState(null, '', location.pathname + location.search);
+      const h = location.hash; history.replaceState({ d: 0 }, '', location.pathname + location.search);
       try { const r = await SB.fromLink(h); if (r && r.type === 'recovery') return renderSetPassword(); }
       catch (x) { return renderLogin(/expired|invalid/i.test((x.body?.error_code || '') + x.message) ? 'Link ini sudah tidak berlaku. Setiap kali meminta link baru, link di email sebelumnya otomatis batal. Buka hanya email reset yang PALING BARU (cek jam kirimnya), atau tunggu email terbaru masuk dulu sebelum mengetuk link.' : 'Link tidak berlaku: ' + x.message); }
     }
