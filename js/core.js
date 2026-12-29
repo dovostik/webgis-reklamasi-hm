@@ -10,10 +10,16 @@ const PK = { jenis: 'kode', bedengan: 'kode', barang: 'nama', setting: 'k' };
 const pkOf = t => PK[t] || 'id';
 
 // data dimuat dari server; tanpa sinyal memakai salinan terakhir di HP, lalu antrean lokal diterapkan di atasnya
+// Pemuatan yang lambat tidak boleh menimpa catatan yang dibuat selagi memuat: bila ada tulisan di tengah jalan, muat ulang;
+// bila ada pemuatan lebih baru yang sudah dipakai, hasil yang lama diabaikan.
+const ambilSemua = () => Promise.all(TABLES.map(t => SB.select(t, t === 'barang_tx' ? { order: 'at.desc', limit: 300 } : t === 'lot_log' ? { order: 'at.desc', limit: 500 } : {}).catch(e => { if (e.status === 404) return []; throw e; })));
+let tulis = 0, muatKe = 0, muatDipakai = 0;
 export async function loadAll() {
-  let res = null;
+  let res = null; let ke = 0;
   try {
-    res = await Promise.all(TABLES.map(t => SB.select(t, t === 'barang_tx' ? { order: 'at.desc', limit: 300 } : t === 'lot_log' ? { order: 'at.desc', limit: 500 } : {}).catch(e => { if (e.status === 404) return []; throw e; })));
+    for (let i = 0; i < 5; i++) { const w = tulis; ke = ++muatKe; res = await ambilSemua(); if (w === tulis) break; }
+    if (ke < muatDipakai) return;
+    muatDipakai = ke;
     TABLES.forEach((t, i) => { S[t] = res[i] || []; });
     S.offline = false; S.snapAt = new Date().toISOString();
     saveSnap();
@@ -87,7 +93,7 @@ function applyLocal(op, t, rows, match, patch, quiet) {
 export async function ins(t, rows, opts = {}) {
   if (viewing()) throw roErr();
   rows = [].concat(rows).map(r => ({ ...r }));
-  try { const out = await SB.insert(t, rows); applyLocal('insert', t, out); return out; }
+  try { const out = await SB.insert(t, rows); tulis++; applyLocal('insert', t, out); return out; }
   catch (e) {
     if (e.net && opts.offline !== false) { outbox.push({ op: 'insert', t, rows, at: new Date().toISOString() }); saveOB(); applyLocal('insert', t, rows.map(r => ({ ...r, _pending: true, at: r.at || new Date().toISOString(), created_at: r.created_at || new Date().toISOString() }))); netState(false); toast('Tersimpan di HP. Dikirim otomatis saat ada sinyal.'); return rows; }
     throw e;
@@ -97,11 +103,11 @@ export async function ins(t, rows, opts = {}) {
 export async function del(t, match) {
   if (viewing()) throw roErr();
   const out = await SB.del(t, match); if (!out || !out.length) throw new Error('Data tidak terhapus (tidak ditemukan atau tidak berhak).');
-  applyLocal('delete', t, null, match); return out;
+  tulis++; applyLocal('delete', t, null, match); return out;
 }
 export async function upd(t, match, patch, opts = {}) {
   if (viewing()) throw roErr();
-  try { const out = await SB.update(t, match, patch); applyLocal('update', t, out, match, patch); return out; }
+  try { const out = await SB.update(t, match, patch); tulis++; applyLocal('update', t, out, match, patch); return out; }
   catch (e) {
     if (e.net && opts.offline !== false) { outbox.push({ op: 'update', t, match, patch }); saveOB(); applyLocal('update', t, null, match, patch); netState(false); toast('Tersimpan di HP. Dikirim otomatis saat ada sinyal.'); return []; }
     throw e;
@@ -111,7 +117,7 @@ export async function upd(t, match, patch, opts = {}) {
 export async function rpcOrQueue(fn, args, local = []) {
   if (viewing()) throw roErr();
   const apply = pend => { local.forEach(x => x.op === 'insert' ? applyLocal('insert', x.t, [].concat(x.rows).map(r => pend ? { ...r, _pending: true } : r), null, null, true) : applyLocal(x.op, x.t, null, x.match, x.patch, true)); derive(); saveSnap(); };
-  try { const r = await SB.rpc(fn, args); apply(false); return { sent: true, r }; }
+  try { const r = await SB.rpc(fn, args); tulis++; apply(false); return { sent: true, r }; }
   catch (e) { if (!e.net) throw e; outbox.push({ op: 'rpc', fn, args, local, at: new Date().toISOString() }); saveOB(); apply(true); netState(false); return { sent: false }; }
 }
 // buang antrean yang belum terkirim (mis. data anggota tim yang dibatalkan)
