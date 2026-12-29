@@ -240,6 +240,8 @@ export function makeLogic(S) {
   const fill = k => lotsIn(k).reduce((a, l) => a + l.jumlah, 0);
   // pinjam bedengan: bedengan dipakai sementara sebagai tahap lain (mis. PB dipakai BST karena BST penuh)
   const pinjamOf = k => (S.bedengan_pinjam || []).find(p => p.bedengan === k && !p.selesai_at);
+  // bedengan pinjaman sudah pernah dipakai sejak pinjaman disetujui (p.at): ada bibit masuk atau catatan bibit keluar sesudahnya
+  const pinjamDipakai = p => { const t0 = Date.parse(p.at); if (fill(p.bedengan) > 0) return true; const ls = S.lot.filter(l => l.bedengan === p.bedengan), ids = new Set(ls.map(l => l.id)); return ls.some(l => Date.parse(l.created_at) >= t0) || (S.lot_log || []).some(g => ids.has(g.lot_id) && Date.parse(g.at) >= t0); };
   const tahapOf = k => pinjamOf(k)?.tahap || bed(k)?.tahap;
   const realBST = c => S.bedengan.filter(b => b.status === 'aktif' && b.cluster === c && !pinjamOf(b.kode));
   const pinjamBST = () => S.bedengan.filter(b => b.status === 'aktif' && pinjamOf(b.kode)?.tahap === 'BST');
@@ -333,5 +335,5 @@ export function makeLogic(S) {
     if (p.status !== 'pelaksanaan') return { pct: 100, used: npk.used + npk.hari, need: npk.need, hari: 0, selesai: true, parts: parts.map(x => ({ ...x, used: x.used + x.hari, hari: 0 })) };
     return { pct: parts.length ? parts.reduce((a, x) => a + x.pct, 0) / parts.length : 0, used: npk.used, need: npk.need, hari: npk.hari, parts };
   }
-  return { openBlok, MAT, unitK, matDemand, tanamHarian, progresRawat, periodes, aktif, selesai, tags, events, deadAt, allowed, stokTampung, dalamKirim, realisasi, lastSulam, lockInfo, retensiInfo, rotasiInfo, blokStatus, openGL, openVendor, sulamDemand, tanamDemand, bed, lotsIn, fill, pinjamOf, tahapOf, realBST, pinjamBST, stage, readyStock, readyLots, bstInfo, suggestTargets, sensus };
+  return { openBlok, MAT, unitK, matDemand, tanamHarian, progresRawat, periodes, aktif, selesai, tags, events, deadAt, allowed, stokTampung, dalamKirim, realisasi, lastSulam, lockInfo, retensiInfo, rotasiInfo, blokStatus, openGL, openVendor, sulamDemand, tanamDemand, bed, lotsIn, fill, pinjamOf, pinjamDipakai, tahapOf, realBST, pinjamBST, stage, readyStock, readyLots, bstInfo, suggestTargets, sensus };
 }
