@@ -43,7 +43,7 @@ create trigger nursery_ajuan_jaga before update on public.nursery_ajuan for each
 -- setujui: jalankan rekaman perubahan sekaligus; batal semua bila stok lot sudah berubah sejak diajukan
 create or replace function public.nursery_ajuan_setujui(p_id uuid) returns jsonb
 language plpgsql security definer set search_path = public as $$
-declare a public.nursery_ajuan; o jsonb; t text; cols text; cur int; n int := 0;
+declare a public.nursery_ajuan; o jsonb; t text; cols text; cur int; n int := 0; pj text;
 begin
   if not public.has_role('admin','spv','suptend') then raise exception 'Hanya SPV atau Suptend yang bisa menyetujui.' using errcode = 'P0001'; end if;
   select * into a from nursery_ajuan where id = p_id for update;
@@ -53,6 +53,13 @@ begin
   for o in select value from jsonb_array_elements(a.ops) loop
     t := o->>'t';
     if t not in ('lot','lot_log','bedengan_pinjam','barang','barang_tx') then raise exception 'Tabel % tidak diizinkan.', t using errcode = 'P0001'; end if;
+    if o->>'o' = 'ins' and t = 'bedengan_pinjam' then
+      select tahap into pj from bedengan_pinjam where bedengan = o->'row'->>'bedengan' and selesai_at is null;
+      if found then
+        if pj = o->'row'->>'tahap' then n := n + 1; continue; end if; -- sudah dipinjam untuk tahap yang sama
+        raise exception 'Bedengan % masih dipinjam sebagai %. Kembalikan dulu, lalu ajukan lagi.', o->'row'->>'bedengan', pj using errcode = 'P0001';
+      end if;
+    end if;
     if o->>'o' = 'stok' and t = 'barang' then
       update barang set stok = stok + (o->>'delta')::numeric where nama = o->>'nama' and stok is not null;
     elsif o->>'o' = 'ins' and t <> 'barang' then

@@ -80,6 +80,7 @@ function applyLocal(op, t, rows, match, patch, quiet) {
   S[t] = S[t] || [];
   if (op === 'delete') S[t] = S[t].filter(r => !Object.entries(match).every(([k, v]) => String(r[k]) === String(v)));
   else if (op === 'insert') [].concat(rows).forEach(r => { const k = pkOf(t); const i = S[t].findIndex(x => x[k] === r[k]); if (i >= 0) S[t][i] = { ...S[t][i], ...r }; else S[t].push(r); });
+  else if (rows && !rows.length) return; // server tidak mengubah baris apa pun: tampilan lokal tetap
   else S[t].forEach((r, i) => { if (Object.entries(match).every(([k, v]) => String(r[k]) === String(v))) S[t][i] = { ...r, ...(rows && rows.find(x => x[pkOf(t)] === r[pkOf(t)]) || patch) }; });
   if (!quiet) { derive(); saveSnap(); }
 }
@@ -138,6 +139,8 @@ export async function flush() {
       catch (e) {
         if (e.net) { netState(false); break; }
         if (e.status === 409) { outbox.shift(); saveOB(); continue; }
+        // notifikasi hanya pemberitahuan: bila ditolak, dibuang supaya data di belakangnya tidak ikut tertahan
+        if (o.t === 'notif' && e.status !== 401 && e.status < 500 && SB.user()) { console.warn('notif ditolak', e); outbox.shift(); saveOB(); continue; }
         // sesi login habis / ditolak sementara / server bermasalah: berhenti, antrean TIDAK dibuang
         if ([401, 403, 408, 429].includes(e.status) || e.status >= 500 || !SB.user()) { toast(e.status === 401 || e.status === 403 || !SB.user() ? 'Login berakhir. Masuk lagi; data di HP akan dikirim otomatis.' : 'Server sibuk, data di HP dikirim ulang nanti.', 4000); break; }
         console.warn('outbox gagal', o, e); simpanGagal(o, e); outbox.shift(); saveOB(); toast('Satu data ditolak server dan disimpan di HP untuk diperiksa: ' + e.message, 5000);
