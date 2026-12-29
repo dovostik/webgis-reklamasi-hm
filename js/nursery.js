@@ -249,11 +249,12 @@ function afkirSheet(l, shell) {
     });
   });
 }
-// bedengan pinjaman yang sudah kosong berakhir otomatis (bukan di hari mulai, agar bisa diisi dulu)
+// bedengan pinjaman berakhir otomatis hanya bila sudah pernah diisi sejak disetujui lalu kosong lagi (bukan di hari disetujui).
+// Yang belum pernah diisi tetap dipinjam sampai GL Nursery mengembalikannya.
 let akBusy = false;
 function autoKembali() {
   if (akBusy || !isRole('admin', 'nursery', 'crew')) return;
-  const due = (S.bedengan_pinjam || []).filter(p => !p.selesai_at && p.mulai < G.today() && L.fill(p.bedengan) === 0); if (!due.length) return;
+  const due = (S.bedengan_pinjam || []).filter(p => !p.selesai_at && p.mulai < G.today() && G.tglWIB(p.at) < G.today() && L.fill(p.bedengan) === 0 && L.pinjamDipakai(p)); if (!due.length) return;
   akBusy = true; Promise.all(due.map(p => upd('bedengan_pinjam', { id: p.id }, { selesai_at: new Date().toISOString(), selesai_alasan: 'kosong (otomatis)' }).catch(() => {}))).finally(() => { akBusy = false; });
 }
 function pinjamCard() {
@@ -263,7 +264,7 @@ function pinjamCard() {
   const tot = act.reduce((a, p) => a + L.fill(p.bedengan), 0);
   return `<div class="card stack"><div class="row between"><h2>Bedengan dipinjam (${act.length})</h2><span class="small muted">${fmt(tot)} bibit</span></div>
     ${bst.length && (rF > 0 || rL > 0) ? `<div class="alert">BST asli ada tempat: Fastgrow ${fmt(rF)}, Lokal ${fmt(rL)} bibit. Pindahkan bibit dari bedengan pinjaman (buka bedengan → <b>Pindah ke BST asli</b>).</div>` : ''}
-    <div class="list">${act.map(p => { const b = S.bedMap[p.bedengan]; return `<a class="item" href="#" data-bed="${esc(p.bedengan)}"><span class="tagid">${esc(p.bedengan)}</span><div class="grow"><b>${esc(b?.tahap || '')} → dipakai ${esc(p.tahap)}</b><span>sejak ${tgl(p.mulai)} · ${fmt(L.fill(p.bedengan))} bibit · ${esc(p.alasan || '')}</span></div></a>`; }).join('')}</div></div>`;
+    <div class="list">${act.map(p => { const b = S.bedMap[p.bedengan]; return `<a class="item" href="#" data-bed="${esc(p.bedengan)}"><span class="tagid">${esc(p.bedengan)}</span><div class="grow"><b>${esc(b?.tahap || '')} → dipakai ${esc(p.tahap)}</b><span>sejak ${tgl(p.mulai)} · ${L.pinjamDipakai(p) ? fmt(L.fill(p.bedengan)) + ' bibit' : '<b>belum diisi</b>'} · ${esc(p.alasan || '')}</span></div></a>`; }).join('')}</div></div>`;
 }
 // Isi bedengan Pembesaran/BST hanya dari asal yang jelas: tahap sebelumnya, bedengan setahap lain, atau pembelian
 function fillSheet(kode, shell) {
@@ -339,7 +340,7 @@ function pinjamSheet(b, shell) {
   sheet(`<form class="stack" id="pjf"><h2>Pinjam ${esc(b.kode)}</h2><p class="small" style="margin:0">Bedengan ${esc(b.tahap)} ini dipakai sementara untuk tahap lain. Diajukan dulu ke SPV atau Suptend; bedengan baru dihitung sebagai tahap pinjaman setelah disetujui.</p>
     <label class="f" for="pjT">Dipakai sebagai<select id="pjT">${opts.map(t => `<option ${t === 'BST' ? 'selected' : ''}>${t}</option>`).join('')}</select></label>
     <div class="grid2"><label class="f" for="pjM">Mulai<input id="pjM" type="date" value="${G.today()}" max="${G.today()}" required></label><label class="f" for="pjA">Alasan<input id="pjA" value="BST penuh"></label></div>
-    <p class="note" style="margin:0">Bibit di bedengan ini langsung dihitung sesuai tahap pinjaman (BST: siap kirim sesuai durasi BST jenisnya setelah tanggal masuk). Saat kirim bibit, bedengan pinjaman diambil lebih dulu. Bila bedengan kosong, pinjaman berakhir otomatis.</p>
+    <p class="note" style="margin:0">Bibit di bedengan ini langsung dihitung sesuai tahap pinjaman (BST: siap kirim sesuai durasi BST jenisnya setelah tanggal masuk). Saat kirim bibit, bedengan pinjaman diambil lebih dulu. Setelah diisi lalu kosong lagi, pinjaman berakhir otomatis. Bila belum pernah diisi, pinjaman tetap berlaku sampai dikembalikan.</p>
     <p class="err" id="pjE" hidden></p><div class="grid2"><button type="button" class="btn ghost" data-close>Batal</button><button class="btn" type="submit">Ajukan</button></div></form>`, (box, close) => {
     box.querySelector('#pjf').addEventListener('submit', async e => {
       e.preventDefault(); const er = box.querySelector('#pjE'), bt = box.querySelector('button[type=submit]'); bt.disabled = true;
