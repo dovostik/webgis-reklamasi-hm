@@ -52,8 +52,13 @@ export function tagihan(b) {
       ket: off ? `Tanpa paket borongan (${esc(off.ket || 'kasus khusus')}); dibayar lewat pekerjaan khusus.` : `${fmt(ha, 2)} Ha × Rp ${fmt(h)} · BA ${lnk(kp)} · ${tgl(kp.created_at)}` });
   });
   // --- pekerjaan khusus tambahan (di luar paket) ---
-  pks.filter(x => x.pola !== 'potong').forEach(x => out.push({ vendor: x.vendor, kode: x.kode, key: 'pk:' + x.id, pk: x, judul: x.nama, ha: Number(x.volume), satuan: x.satuan, harga: Number(x.harga), nilai: Math.round(x.volume * x.harga), siap: true, tagih: x.tagih,
-    ket: `Tambahan ${VENDOR_LBL[x.vendor]} · ${fmt(x.volume, 2)} ${esc(x.satuan)} × Rp ${fmt(x.harga)} · ${tgl(x.tanggal)}${x.ket ? ' · ' + esc(x.ket) : ''}` }));
+  pks.filter(x => x.pola !== 'potong').forEach(x => {
+    // tambahan yang menempel pada paket rotasi BUMDES baru bisa ditagih setelah BA keberhasilan rotasi itu terbit
+    const p = x.vendor === 'bumdes' && S.periode.find(q => q.blok_id === b.id && q.tipe === 'rotasi' && Object.values(q.hasil?.paket?.tambah || {}).includes(x.id));
+    const kp = p && S.ba.find(a => a.periode_id === p.id && a.jenis === 'KP' && !a.batal);
+    out.push({ vendor: x.vendor, kode: x.kode, key: 'pk:' + x.id, pk: x, judul: p ? `Rotasi ${p.nomor} · tambahan ${x.nama}` : x.nama, ha: Number(x.volume), satuan: x.satuan, harga: Number(x.harga), nilai: Math.round(x.volume * x.harga), siap: !p || !!kp, tagih: x.tagih,
+      ket: `Tambahan ${VENDOR_LBL[x.vendor]} · ${fmt(x.volume, 2)} ${esc(x.satuan)} × Rp ${fmt(x.harga)} · ${tgl(x.tanggal)}${x.ket ? ' · ' + esc(x.ket) : ''}${p ? (kp ? ` · BA ${lnk(kp)}` : ' · menunggu BA rotasi terbit') : ''}` });
+  });
   return out;
 }
 export const semuaTagihan = (filter = () => true) => S.blok.flatMap(b => tagihan(b).filter(filter).map(x => ({ b, x })));
