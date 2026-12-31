@@ -465,9 +465,10 @@ function riwayatBibit() {
   const ev = [
     ...S.kirim.filter(k => seesBlok(S.blokMap[k.blok_id])).map(k => ({ at: k.diterima_at || k.dikirim_at, t: `Kirim ${jn(k.jenis)} ${fmt(k.n)} → ${G.blokName(S.blokMap[k.blok_id])}`, s: k.status === 'diterima' ? `diterima ${nm(k.diterima_oleh)} ${tgl(k.diterima_at)} ${jam(k.diterima_at)}` : `dikirim ${nm(k.dikirim_oleh)} ${tgl(k.dikirim_at)} ${jam(k.dikirim_at)} · belum diterima`, k: k.status === 'diterima' ? 's-ok' : 's-warn' })),
     ...(S.kembali || []).filter(k => seesBlok(S.blokMap[k.blok_id])).map(k => ({ at: k.diterima_at || k.dikirim_at, t: `Kembali ${jn(k.jenis)} ${fmt(k.n)} (${k.kondisi === 'afkir' ? 'afkir' : 'sisa sehat'}) ← ${G.blokName(S.blokMap[k.blok_id])}`, s: k.status === 'diterima' ? `diterima nursery ${nm(k.diterima_oleh)} ${tgl(k.diterima_at)} ${jam(k.diterima_at)}` : `dikirim ${nm(k.dikirim_oleh)} ${tgl(k.dikirim_at)} ${jam(k.dikirim_at)} · belum diterima nursery`, k: k.status === 'diterima' ? 's-ok' : 's-warn' })),
+    ...(S.tampung_log || []).filter(l => SISA_LBL[l.tipe] && (seesBlok(S.blokMap[l.blok_id]) || seesBlok(S.blokMap[l.tujuan]))).map(l => ({ at: l.at, t: sisaTeks(l), s: `dicatat ${nm(l.oleh)} ${tgl(l.at)} ${jam(l.at)}`, k: 's-ok', lbl: 'Dicatat' })),
     ...(S.kirim_mat || []).filter(k => seesBlok(S.blokMap[k.blok_id])).map(k => ({ at: k.diterima_at || k.dikirim_at, t: `Material ${k.barang} ${fmt(k.n, 1)} ${satB(k.barang)} → ${G.blokName(S.blokMap[k.blok_id])}${Number(k.sisa) ? ` (sisa kembali ${fmt(k.sisa, 1)})` : ''}`, s: k.status === 'diterima' ? `diterima ${nm(k.diterima_oleh)} ${tgl(k.diterima_at)} ${jam(k.diterima_at)}` : `dikirim ${nm(k.dikirim_oleh)} ${tgl(k.dikirim_at)} ${jam(k.dikirim_at)} · belum diterima`, k: k.status === 'diterima' ? 's-ok' : 's-warn' })),
   ].sort((a, b) => String(b.at).localeCompare(String(a.at))).slice(0, 40);
-  return `<div class="card stack"><h2>Riwayat kirim & kembali</h2>${ev.length ? `<div class="list">${ev.map(e => `<div class="item"><div class="grow"><b>${esc(e.t)}</b><span>${esc(e.s)}</span></div><span class="pill ${e.k}">${e.k === 's-ok' ? 'Diterima' : 'Dalam perjalanan'}</span></div>`).join('')}</div>` : '<p class="muted small" style="margin:0">Belum ada.</p>'}</div>`;
+  return `<div class="card stack"><h2>Riwayat kirim & kembali</h2>${ev.length ? `<div class="list">${ev.map(e => `<div class="item"><div class="grow"><b>${esc(e.t)}</b><span>${esc(e.s)}</span></div><span class="pill ${e.k}">${e.lbl || (e.k === 's-ok' ? 'Diterima' : 'Dalam perjalanan')}</span></div>`).join('')}</div>` : '<p class="muted small" style="margin:0">Belum ada.</p>'}</div>`;
 }
 // ---------- surat jalan QR: serah terima bibit & material tanpa sinyal ----------
 export function suratJalanSheet(bid) {
@@ -671,25 +672,46 @@ const roomOf = k => (S.bedMap[k]?.kapasitas || 1300) - L.fill(k);
 // sisa hari pengembalian setelah blok closing (null bila blok masih berjalan)
 export function kembaliDue(bid) { const p = L.aktif(bid), last = L.periodes(bid).filter(x => x.status === 'selesai').pop(); return !p && last ? 3 - G.diffDays(G.today(), G.tglWIB(last.approved_at)) : null; }
 
-// dipanggil dari detail blok: vendor/GL mengembalikan sisa sehat & afkir ke nursery
+// sisa bibit yang tidak kembali ke nursery
+export const SISA_LBL = { pindah: 'Ditanam di blok lain', mati: 'Mati / rusak di lapangan', lain: 'Sebab lain' };
+export const sisaTeks = l => `${SISA_LBL[l.tipe]} ${jn(l.jenis)} ${fmt(l.n)}: ${G.blokName(S.blokMap[l.blok_id])}${l.tipe === 'pindah' ? ' → ' + G.blokName(S.blokMap[l.tujuan]) : ''} · ${l.ket || ''}`;
+
+// dipanggil dari detail blok: vendor/GL mencatat sisa bibit (kembali sehat/afkir, dipakai di blok lain, mati, atau sebab lain)
 export function kembaliSheet(bid, onDone) {
   const st = L.stokTampung(bid); const ks = Object.keys(st);
   if (!ks.length) return toast('Tidak ada bibit di lapangan untuk blok ini.');
-  sheet(`<form class="stack" id="kf"><h2>Kembalikan bibit ke nursery</h2><p class="small" style="margin:0">${esc(G.blokName(S.blokMap[bid]))} · isi jumlah yang dibawa kembali per jenis.</p>
-    ${ks.map(k => `<div class="sec"><div class="row between"><b>${esc(jn(k))}</b><span class="small muted">di lapangan ${fmt(st[k])}</span></div><div class="grid2"><label class="f">Sisa sehat<input type="number" min="0" max="${st[k]}" inputmode="numeric" data-k="${k}" data-c="sehat" value="0"></label><label class="f">Afkir<input type="number" min="0" max="${st[k]}" inputmode="numeric" data-k="${k}" data-c="afkir" value="0"></label></div></div>`).join('')}
-    <p class="note">Bibit masuk ke penampungan nursery setelah diterima tim nursery. Sisa sehat masuk bedengan BST setelah disetujui GL Nursery; afkir dirawat dulu.</p><p class="err" id="kfE" hidden></p>
-    <div class="grid2"><button type="button" class="btn ghost" data-close>Batal</button><button class="btn" type="submit">Kirim ke nursery</button></div></form>`, (box, close) => {
+  const tujuan = S.blok.filter(b => b.id !== bid && seesBlok(b) && ['pelaksanaan', 'sulam_gl'].includes(L.aktif(b.id)?.status)).sort((a, b) => G.blokName(a).localeCompare(G.blokName(b)));
+  const kol = [['sehat', 'Kembali ke nursery: sehat'], ['afkir', 'Kembali ke nursery: afkir'], ['pindah', SISA_LBL.pindah], ['mati', SISA_LBL.mati], ['lain', SISA_LBL.lain]];
+  sheet(`<form class="stack" id="kf"><h2>Sisa bibit di lapangan</h2><p class="small" style="margin:0">${esc(G.blokName(S.blokMap[bid]))} · isi sesuai kenyataan. Yang masih akan ditanam di sini biarkan 0.</p>
+    ${ks.map(k => `<div class="sec"><div class="row between"><b>${esc(jn(k))}</b><span class="small muted">di lapangan ${fmt(st[k])}</span></div><div class="grid2">${kol.map(([c, t]) => `<label class="f">${t}<input type="number" min="0" max="${st[k]}" inputmode="numeric" data-k="${k}" data-c="${c}" placeholder="0"></label>`).join('')}</div></div>`).join('')}
+    <label class="f">Blok tujuan <small>bila ada yang ditanam di blok lain</small><select id="kfT"><option value="">– pilih blok –</option>${tujuan.map(b => `<option value="${esc(b.id)}">${esc(G.blokName(b))}</option>`).join('')}</select></label>
+    <label class="f">Keterangan <small>wajib bila tidak kembali ke nursery</small><input id="kfK" placeholder="mis. ditanam di ALF-05 tanggal 30 Des"></label>
+    <p class="note">Yang kembali ke nursery diterima dulu oleh tim nursery. Yang tidak kembali langsung mengurangi stok blok ini dan dilaporkan ke SPV / Suptend (butuh sinyal).</p><p class="err" id="kfE" hidden></p>
+    <div class="grid2"><button type="button" class="btn ghost" data-close>Batal</button><button class="btn" type="submit">Simpan</button></div></form>`, (box, close) => {
     box.querySelector('#kf').addEventListener('submit', async e => {
-      e.preventDefault(); const er = box.querySelector('#kfE'); const rows = [];
+      e.preventDefault(); const er = box.querySelector('#kfE'), bt = box.querySelector('[type=submit]'), fail = m => { er.textContent = m; er.hidden = false; };
+      const tj = box.querySelector('#kfT').value, ket = box.querySelector('#kfK').value.trim(), rows = [], lain = [];
       for (const k of ks) {
-        const se = Number(box.querySelector(`[data-k="${k}"][data-c="sehat"]`).value) || 0, af = Number(box.querySelector(`[data-k="${k}"][data-c="afkir"]`).value) || 0;
-        if (se < 0 || af < 0 || se + af > st[k]) { er.textContent = `${jn(k)}: jumlah sehat + afkir maksimal ${fmt(st[k])}.`; er.hidden = false; return; }
+        const v = {}; kol.forEach(([c]) => { v[c] = Number(box.querySelector(`[data-k="${k}"][data-c="${c}"]`).value) || 0; });
+        const tot = kol.reduce((a, [c]) => a + v[c], 0);
+        if (Object.values(v).some(n => n < 0 || !Number.isInteger(n)) || tot > st[k]) return fail(`${jn(k)}: jumlah seluruhnya maksimal ${fmt(st[k])}.`);
         const src = S.kirim.filter(x => x.blok_id === bid && x.jenis === k).pop();
-        if (se) rows.push({ id: uid(), blok_id: bid, jenis: k, n: se, kondisi: 'sehat', lot_src: src?.lot_id || null, dikirim_oleh: S.me.id });
-        if (af) rows.push({ id: uid(), blok_id: bid, jenis: k, n: af, kondisi: 'afkir', lot_src: src?.lot_id || null, dikirim_oleh: S.me.id });
+        ['sehat', 'afkir'].forEach(c => { if (v[c]) rows.push({ id: uid(), blok_id: bid, jenis: k, n: v[c], kondisi: c, lot_src: src?.lot_id || null, dikirim_oleh: S.me.id }); });
+        ['pindah', 'mati', 'lain'].forEach(c => { if (v[c]) lain.push({ blok_id: bid, jenis: k, tipe: c, n: v[c], tujuan: c === 'pindah' ? tj : null, ket, oleh: S.me.id }); });
       }
-      if (!rows.length) { er.textContent = 'Isi jumlah yang dikembalikan.'; er.hidden = false; return; }
-      await ins('kembali', rows); close(); toast(`${fmt(rows.reduce((a, r) => a + r.n, 0))} bibit dikirim kembali, menunggu diterima nursery.`); onDone && onDone();
+      if (!rows.length && !lain.length) return fail('Isi jumlahnya.');
+      if (lain.some(l => l.tipe === 'pindah') && !tj) return fail('Pilih blok tujuan.');
+      if (lain.length && !ket) return fail('Isi keterangan.');
+      if (lain.length && !navigator.onLine) return fail('Bibit yang tidak kembali ke nursery hanya bisa dicatat saat ada sinyal.');
+      bt.disabled = true;
+      try {
+        if (lain.length) {
+          await ins('tampung_log', lain, { offline: false });
+          await notify(S.profiles.filter(x => x.aktif !== false && ['spv', 'suptend', 'admin', 'nursery'].includes(x.role)).map(x => x.id), `Sisa bibit tidak kembali: ${G.blokName(S.blokMap[bid])}`, lain.map(sisaTeks).join('; '), '#blok/' + bid);
+        }
+        if (rows.length) await ins('kembali', rows);
+        close(); toast(rows.length ? `Tersimpan. ${fmt(rows.reduce((a, r) => a + r.n, 0))} bibit dikirim kembali, menunggu diterima nursery.` : 'Tersimpan.', 3500); onDone && onDone();
+      } catch (x) { bt.disabled = false; fail(x.net ? 'Butuh sinyal.' : (x.body?.message || x.message)); }
     });
   });
 }
