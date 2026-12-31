@@ -2,7 +2,7 @@
 // Petugas vendor (login) membuka tim sulam di satu blok dan menampilkan QR. Tenaga harian scan QR itu dari layar login
 // ("Ikut tim"), tanpa akun, lalu men-scan tag GL di ajir untuk mencatat sulam. Semua aturan dicek di server (fungsi sulam_*).
 import { SB } from './sb.js';
-import { S, ins, upd, loadAll, $, toast, sheet, confirmSheet, GPS, dist, waitGPS, scanQR, newMap, locateControl, uid } from './core.js';
+import { S, ins, upd, flush, loadAll, $, toast, sheet, confirmSheet, GPS, dist, waitGPS, scanQR, newMap, locateControl, uid } from './core.js';
 import * as G from './logic.js';
 import { encodeParts, collector, encodeQR, parseQR } from './timqr.js';
 const { esc, fmt } = G;
@@ -45,6 +45,7 @@ export function sulamPanel(b, p) {
   const ag = t ? (S.sulam_anggota || []).filter(a => a.tim_id === t.id) : [];
   const n = a => S.tag_event.filter(e => e.anggota_id === a.id && e.tipe === 'sulam').length;
   return `<div class="card stack" id="suBox"><h2>Tim sulam (tenaga harian)</h2>${t ? `
+    ${t._pending ? '<div class="alert warn">Tim dibuat tanpa sinyal. Harian <b>sudah bisa</b> scan QR dan mencatat sulam. Data mereka baru diterima server setelah HP Anda mendapat sinyal.</div>' : ''}
     <p class="small" style="margin:0">Tim aktif sejak ${G.tgl(t.mulai_at)} ${G.jam(t.mulai_at)}. Harian membuka aplikasi, menekan <b>Ikut tim</b> di layar login, lalu scan QR dari HP Anda. Setelah itu mereka scan tag di ajir untuk mencatat sulam.</p>
     ${ag.length ? `<ul class="small" style="margin:0;padding-left:18px">${ag.map(a => `<li>${esc(a.nama)} · ${n(a)} tag${a.selesai_at ? ' · selesai' : ''}${a.selesai_at && !n(a) ? ' · <b>0 tag, cek HP-nya</b>' : ''}${(a.total_dicatat || 0) > (a.diterima || 0) ? ` · <b>${a.total_dicatat - a.diterima} masih di HP</b>` : ''}</li>`).join('')}</ul>` : '<p class="note" style="margin:0">Belum ada yang bergabung.</p>'}
     <div class="grid2"><button class="btn" id="suQR">Tampilkan QR</button><button class="btn ghost" id="suRef">Muat ulang</button></div>
@@ -69,6 +70,7 @@ async function tampilQR(t, b) {
 
 // petugas: terima data anggota yang diserahkan lewat QR (HMT1). Boleh tanpa sinyal: disimpan di HP petugas, terkirim otomatis nanti
 const TQ = 'hm-sulam-terima';
+const belumAda = e => /Tim sulam tidak ditemukan/i.test(e.body?.message || e.message || '');
 const tqGet = () => { try { return JSON.parse(localStorage.getItem(TQ) || '[]'); } catch (e) { return []; } };
 const tqSet = a => { try { localStorage.setItem(TQ, JSON.stringify(a)); } catch (e) {} };
 const kirimTerima = async d => {
@@ -79,8 +81,9 @@ const kirimTerima = async d => {
 };
 export async function flushTerima() {
   const q = tqGet(); if (!q.length || !online()) return 0;
+  try { await flush(); } catch (e) {} // tim yang dibuat tanpa sinyal harus sampai server dulu
   const sisa = []; let n = 0;
-  for (const d of q) { try { await kirimTerima(d); n++; } catch (e) { if (e.body?.code === 'P0001') toast(`Data ${d.nm} ditolak server: ${e.body?.message || e.message}`, 7000); else sisa.push(d); /* gangguan jaringan/login: simpan, coba lagi */ } }
+  for (const d of q) { try { await kirimTerima(d); n++; } catch (e) { if (e.body?.code === 'P0001' && !belumAda(e)) toast(`Data ${d.nm} ditolak server: ${e.body?.message || e.message}`, 7000); else sisa.push(d); /* gangguan jaringan/login: simpan, coba lagi */ } }
   tqSet(sisa); if (n) toast(`${n} data anggota yang tertunda sudah terkirim.`, 3500); return n;
 }
 if (typeof window !== 'undefined') {
@@ -100,6 +103,7 @@ async function terimaAnggota(t, go) {
   const simpan = () => { const q = tqGet().filter(x => !(x.a === d.a && JSON.stringify(x.it) === JSON.stringify(d.it))); q.push(d); tqSet(q); toast(`Data ${d.nm} (${(d.it || []).length} catatan) tersimpan di HP ini dan terkirim otomatis saat ada sinyal.`, 6000); go(); };
   if (!online()) return simpan();
   try {
+    await flush();
     const r = await kirimTerima(d);
     const h = r.hasil || [], ok = h.filter(x => x.ok !== false).length, bad = h.filter(x => x.ok === false);
     const tagOf = c => (d.it || []).find(i => i.cid === c)?.tag || '';
@@ -107,7 +111,7 @@ async function terimaAnggota(t, go) {
       ${bad.length ? `<ul class="small" style="margin:0;padding-left:18px">${bad.slice(0, 20).map(x => `<li>${esc(tagOf(x.cid))} ${esc(x.pesan || '')}</li>`).join('')}</ul>` : ''}
       <button class="btn block" data-close>Tutup</button></div>`);
     try { await loadAll(); } catch (e) {} go();
-  } catch (e) { if (e.net) return simpan(); toast(errMsg(e), 6000); }
+  } catch (e) { if (e.net || belumAda(e)) return simpan(); toast(errMsg(e), 6000); }
 }
 
 export function bindSulam(root, b, p, refresh) {
@@ -116,11 +120,11 @@ export function bindSulam(root, b, p, refresh) {
   const go = typeof refresh === 'function' ? refresh : () => {};
   const st = q('#suStart');
   if (st) st.addEventListener('click', async () => {
-    if (!online()) return toast('Butuh sinyal untuk membuat tim.');
     st.disabled = true;
     try {
-      const row = { id: uid(), blok_id: b.id, periode_id: p.id, vendor: G.vendorOf(b), oleh: S.me.id, kode: uid().replace(/-/g, '').slice(0, 12) };
-      await ins('sulam_tim', row, { offline: false }); toast('Tim sulam dibuat.'); await tampilQR(row, b); go();
+      const row = { id: uid(), blok_id: b.id, periode_id: p.id, vendor: G.vendorOf(b), oleh: S.me.id, kode: uid().replace(/-/g, '').slice(0, 12), mulai_at: new Date().toISOString() };
+      await ins('sulam_tim', row); // tanpa sinyal: antre di HP, QR tetap bisa langsung ditampilkan
+      if (online()) toast('Tim sulam dibuat.'); await tampilQR(row, b); go();
     } catch (e) { st.disabled = false; toast(e.net ? 'Butuh sinyal.' : (e.body?.message || e.message), 5000); }
   });
   const tm = q('#suTerima'); if (tm) tm.addEventListener('click', () => { const t = timAktif(b, p); if (t) terimaAnggota(t, go); });
@@ -129,7 +133,7 @@ export function bindSulam(root, b, p, refresh) {
   const sp = q('#suStop'); if (sp) sp.addEventListener('click', async () => {
     const t = timAktif(b, p); if (!t) return;
     if (!(await confirmSheet('Tutup tim sulam? HP harian tidak bisa mencatat lagi. Catatan yang sudah masuk tetap tersimpan.', 'Tutup tim'))) return;
-    try { await upd('sulam_tim', { id: t.id }, { selesai_at: new Date().toISOString() }, { offline: false }); toast('Tim sulam ditutup.'); go(); }
+    try { await flush(); await upd('sulam_tim', { id: t.id }, { selesai_at: new Date().toISOString() }, { offline: false }); toast('Tim sulam ditutup.'); go(); }
     catch (e) { toast(e.net ? 'Butuh sinyal.' : (e.body?.message || e.message), 5000); }
   });
 }
@@ -203,7 +207,9 @@ async function run(quiet) {
     return true;
   } catch (e) {
     const m = e.body?.message || e.message || '';
-    if (/ditutup|tidak ditemukan/i.test(m)) { st.ditutup = true; save(); if (!quiet) toast('Tim sulam sudah ditutup petugas. Serahkan data lewat QR ke petugas.', 6000); }
+    // belum pernah bergabung di server: tim mungkin dibuat tanpa sinyal dan HP petugas belum mengirimnya → coba lagi nanti
+    if (!st.tok && /tidak ditemukan/i.test(m)) { if (!quiet) toast(`Tim belum sampai server. Minta petugas membuka aplikasi di tempat bersinyal. ${antre().length} catatan aman di HP.`, 6000); }
+    else if (/ditutup|tidak ditemukan/i.test(m)) { st.ditutup = true; save(); if (!quiet) toast('Tim sulam sudah ditutup petugas. Serahkan data lewat QR ke petugas.', 6000); }
     else if (/tidak berlaku|QR sudah/i.test(m)) { st.tok = null; save(); if (!quiet) toast(m, 6000); }
     else if (!quiet) toast(errMsg(e) + (e.net ? ` ${antre().length} catatan aman di HP.` : ''), 5000);
     return false;
