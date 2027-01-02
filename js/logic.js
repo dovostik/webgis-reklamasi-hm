@@ -153,6 +153,7 @@ export function makeLogic(S) {
     // ExDAS alur baru: inspeksi retensi 2 minggu setelah BA Penilaian Penyelesaian Pekerjaan (atau 2 minggu setelah sulam selesai bila inspeksi ulang)
     if (p.tipe === 'retensi' && p.hasil?.v2) {
       if (!['pelaksanaan', 'siap_inspeksi'].includes(p.status)) return { why: 'Status: ' + STATUS_LBL[p.status] + '.' };
+      if (p.pp?.tanpa_jeda) return null;
       const ulang = S.sesi.some(s => s.periode_id === p.id && s.selesai_at), base = ulang ? (p.vendor_selesai_at || p.mulai_at) : p.mulai_at;
       const until = addDays(tglWIB(base), RULE.jedaRetensi); if (today() < until) return { why: ulang ? `Sulam hasil inspeksi retensi selesai ${tgl(base)}; inspeksi ulang ${mg(RULE.jedaRetensi)} setelahnya.` : `BA Penilaian Penyelesaian Pekerjaan terbit ${tgl(base)}; inspeksi retensi ${mg(RULE.jedaRetensi)} setelahnya.`, until };
       return null;
@@ -169,6 +170,7 @@ export function makeLogic(S) {
     if (!p || p.tipe !== 'retensi') return null;
     if (p.hasil?.v2) { const until = addDays(tglWIB(p.mulai_at), RULE.jedaRetensi); return { until, left: diffDays(until, today()), v2: true }; } // alur baru: inspeksi retensi 2 minggu setelah BA Penilaian Penyelesaian Pekerjaan
     const c1 = selesai(p.blok_id, 'cek1').pop(); if (!c1) return null;
+    if (p.pp?.tanpa_jeda) return { until: today(), left: 0 };
     const until = addMonths(tglWIB(c1.approved_at), 3); // retensi dimulai 3 bulan setelah BA KP
     return { until, left: diffDays(until, today()) };
   }

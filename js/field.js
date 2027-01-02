@@ -400,7 +400,7 @@ export function tagSheet(id, sesi = null, after = null) {
   let act = '';
   if (sesiOk) {
     const judged = S.tag_event.some(e => e.sesi_id === sesi.id && e.tag_id === id);
-    const young = t.status === 'disulam' && ageS != null && ageS < G.RULE.umurSulam;
+    const young = t.status === 'disulam' && ageS != null && ageS < G.RULE.umurSulam && !S.periode.find(x => x.id === sesi.periode_id)?.pp?.tanpa_jeda;
     act = judged ? '<div class="alert">Tag ini sudah dinilai di sesi ini.</div>' : young ? `<div class="alert warn">Sulaman baru ${ageS} hari. Bisa dinilai mulai ${tgl(G.addDays(G.tglWIB(lastS.at), G.RULE.umurSulam))}.</div>` :
       `<div class="grid2"><button class="btn" id="tHidup" ${t.status === 'mati' ? 'disabled' : ''}>Hidup</button><button class="btn bad" id="tMati">Mati</button></div>${t.status === 'mati' ? '<p class="note">Tag ini masih berstatus mati (belum disulam), otomatis dihitung mati.</p>' : ''}`;
   } else if (vendorOk) {

@@ -4,6 +4,7 @@ import { setujuCard, bindAjuan, menunggu as ajuanMenunggu } from './ajuan.js';
 import { blokCard as ksBlokCard, bindKS, mintaSelesai, VERIF } from './kirimselesai.js';
 import { blokCard as bayarCard, bindBlokCard as bindBayar } from './bayar.js';
 import { paketCard, bindPaket } from './paket.js';
+import { paksaCard, bindTombolPaksa } from './tombolpaksa.js';
 import { renderVendor } from './vendor.js';
 import { renderAturan } from './aturan.js';
 import { SB } from './sb.js';
@@ -453,6 +454,7 @@ function renderBlok(id) {
     act += `<div class="alert warn">Penyelesaian perawatan sebelumnya <b>dibatalkan</b> oleh ${esc(nm(h.oleh))} ${tgl(h.at)}. Alasan: ${esc(h.alasan)}. Lanjutkan pekerjaan sesuai paket, lalu tekan Perawatan selesai lagi.${(p.pp?.foto || []).some(Boolean) ? ' Foto sebelumnya tetap tersimpan dan otomatis terpasang saat melapor selesai.' : ''}</div>${(p.pp?.foto || []).some(Boolean) ? ppFotos(p) : ''}`; }
   act += ksBlokCard(p);
   if (b.layer === 'perawatan') act += paketCard(b, rotAktif(b));
+  if (p) act += paksaCard(p, p.tipe === 'rotasi' && p.status === 'pelaksanaan' && tagSulam(b, p).kunci);
   // blok dibuka keliru: batalkan penanaman / rotasi perawatan selama belum ada kegiatan
   if (p && p.status === 'pelaksanaan' && ((p.tipe === 'cek1' && p.nomor === 1) || p.tipe === 'rotasi') && isRole('admin', 'spv', 'suptend'))
     act += `<div class="card stack"><button class="btn ghost block" id="bBatal" style="color:var(--bad);border-color:var(--bad)">Batalkan ${p.tipe === 'rotasi' ? 'rotasi perawatan ' + p.nomor : 'penanaman'}</button><p class="note" style="margin:0">Untuk blok yang dibuka keliru. Bisa dibatalkan selama belum ada kegiatan: ${p.tipe === 'rotasi' ? 'material belum dikirim' : 'bibit dan material belum dikirim'}, belum ada tag, foto selesai, atau BA.</p></div>`;
@@ -621,6 +623,7 @@ function renderBlok(id) {
   on('#gAjukan', async () => { await upd('periode', { id: p.id }, { status: 'menunggu_persetujuan', hasil: diajukan() }); toast('BA KP diajukan ke Suptend.'); route(); });
   on('#aPP', async () => { await approvePP(p); route(); });
   on('#aBatal', async () => batalSelesai(b, p));
+  bindTombolPaksa(b, p, route);
   bindBayar(b, route); bindPaket(b, rotAktif(b), route);
   bindKS(route);
   $$('img[data-ppfoto]').forEach(async im => { try { im.src = await fileUrl('foto', im.dataset.ppfoto); } catch (e) {} });

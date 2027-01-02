@@ -69,7 +69,7 @@ function data(r, sees, own) {
   S.sesi.filter(s => s.selesai_at && ok(s.blok_id)).forEach(s => ev.push({ d: day(s.selesai_at), t: 'sesi', v: Number(bl(s.blok_id).ha), jam: Math.max(0, (new Date(s.selesai_at) - new Date(s.mulai_at)) / 36e5) }));
   // tanaman mati dihitung bersama sesinya: hanya sesi yang sudah selesai, pada tanggal sesi selesai (sama seperti luas inspeksi)
   const sesM = new Map(S.sesi.map(s => [s.id, s])); let matiJalan = 0;
-  (S.tag_event || []).filter(e => e.tipe === 'mati' || e.tipe === 'sulam').forEach(e => { const t = S.tag.find(x => x.id === e.tag_id); if (!t || !ok(t.blok_id)) return;
+  (S.tag_event || []).filter(e => e.tipe === 'mati' || (e.tipe === 'sulam' && e.jenis)).forEach(e => { const t = S.tag.find(x => x.id === e.tag_id); if (!t || !ok(t.blok_id)) return;
     const s = e.sesi_id ? sesM.get(e.sesi_id) : null;
     if (e.tipe === 'mati' && s) { if (s.selesai_at) ev.push({ d: day(s.selesai_at), t: 'mati', v: 1 }); else matiJalan++; return; }
     ev.push({ d: day(e.at), t: e.tipe, v: 1 }); });
