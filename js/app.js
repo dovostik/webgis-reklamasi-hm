@@ -979,6 +979,8 @@ window.addEventListener('popstate', () => { if (!sesudahMundur) return; const fn
 window.addEventListener('hm:data', () => { if (!document.querySelector('.sheet,.scanner') && !location.hash.startsWith('#sesi')) route(); });
 document.addEventListener('visibilitychange', async () => { if (document.visibilityState === 'visible' && S.me) { try { await flush(); await loadAll(); if (!document.querySelector('.sheet,.scanner,input:focus')) route(); } catch (e) {} } });
 
+// sesi ditolak server (mis. akun dikeluarkan / token dicabut): langsung ke halaman login, antrean di HP tetap disimpan
+window.addEventListener('hm:sesi-habis', () => { $$('.sheet').forEach(x => x.remove()); S.me = null; renderLogin('Sesi masuk sudah berakhir. Silakan masuk lagi; data yang antre di HP tidak hilang.'); });
 async function boot() {
   try { pasangPindah(); } catch (e) {}
   try {
