@@ -158,6 +158,7 @@ export function makeLogic(S) {
       return null;
     }
     if (!['siap_inspeksi', 'verifikasi'].includes(p.status)) return { why: 'Status: ' + STATUS_LBL[p.status] + '.' };
+    if (p.pp?.tanpa_jeda) return null; // pengecualian per periode: inspeksi boleh dimulai tanpa menunggu jeda
     // penanaman (Cek 1): inspeksi GL 14 hari setelah BA Penyelesaian Pekerjaan disetujui
     if (p.tipe === 'cek1') { const ok = p.pp?.approved_at || p.vendor_selesai_at; if (ok) { const until = addDays(tglWIB(ok), RULE.jedaCek1); if (today() < until) return { why: `BA Penyelesaian Pekerjaan disetujui ${tgl(ok)}; inspeksi penanaman dilakukan ${mg(RULE.jedaCek1)} setelahnya.`, until }; } }
     const base = [p.tipe === 'cek1' ? null : p.vendor_selesai_at, lastSulam(p.blok_id, p.created_at)].filter(Boolean).sort().pop();
