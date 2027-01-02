@@ -74,7 +74,7 @@ async function issue(p, b, jenis, base) {
 }
 function baseData(p, b) {
   const tanam = {}; S.tampung_log.filter(l => l.blok_id === b.id && l.tipe === 'tanam').forEach(l => { tanam[l.jenis] = (tanam[l.jenis] || 0) + l.n; });
-  const sulam = {}; S.tag_event.filter(e => e.tipe === 'sulam' && S.tag.find(t => t.id === e.tag_id && t.periode_id === p.id)).forEach(e => { sulam[e.jenis] = (sulam[e.jenis] || 0) + 1; });
+  const sulam = {}; S.tag_event.filter(e => e.tipe === 'sulam' && e.jenis && S.tag.find(t => t.id === e.tag_id && t.periode_id === p.id)).forEach(e => { sulam[e.jenis] = (sulam[e.jenis] || 0) + 1; });
   return {
     blok: { id: b.id, nama: G.blokName(b), ha: b.ha, pit: b.pit, kode_bastl: b.kode_bastl, no_bastl: b.no_bastl, geom: b.geom },
     periode: { tipe: p.tipe, nomor: p.nomor, vendor: p.vendor, mulai_at: p.mulai_at, vendor_selesai_at: p.vendor_selesai_at || p.pp?.diajukan_at },
