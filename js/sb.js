@@ -47,7 +47,7 @@ async function doRefresh() {
     saveSession(s); return true;
   } catch (e) {
     // hanya hapus sesi bila refresh token memang ditolak; batas permintaan (429) / gangguan server: coba lagi nanti
-    if (!e.net && [400, 401, 403].includes(e.status) && !/already used|rate/i.test(String(e.body?.error_description || e.body?.msg || e.message))) saveSession(null);
+    if (!e.net && [400, 401, 403].includes(e.status) && !/already used|rate/i.test(String(e.body?.error_description || e.body?.msg || e.message))) { saveSession(null); window.dispatchEvent(new Event('hm:sesi-habis')); }
     return false;
   }
 }
@@ -90,7 +90,7 @@ const real = {
   },
   async setPassword(password) { const u = await req('/auth/v1/user', { method: 'PUT', headers: hdr({ 'Content-Type': 'application/json' }), body: JSON.stringify({ password }) }, false); saveSession({ ...session, user: u }); return u; },
   async checkPassword(email, password) { await req('/auth/v1/token?grant_type=password', { method: 'POST', headers: { apikey: CONFIG.SUPABASE_ANON_KEY, 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password }) }, false); },
-  async logout() { try { await req('/auth/v1/logout', { method: 'POST', headers: hdr() }, false); } catch (e) {} saveSession(null); },
+  async logout() { try { await req('/auth/v1/logout?scope=local', { method: 'POST', headers: hdr() }, false); } catch (e) {} saveSession(null); },
   async ensure() { if (!session) return null; if (session.expires_at && session.expires_at * 1000 < Date.now() + 60000) await refresh(); return session?.user || null; },
   // Supabase membatasi 1000 baris per permintaan. Bila hasil penuh 1000, ambil ulang berhalaman (urut kunci utama)
   // supaya tabel besar (tag, tag_event) termuat utuh. Tanpa ini, tag terbaru tidak terbaca di HP.
